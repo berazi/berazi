@@ -1,95 +1,101 @@
 # DocFlow Compta
 
-Solution Microsoft 365 / Power Platform de **capture, classement, indexation et recherche plein texte**
-des documents comptables reçus par email.
+Retrouver le **contenu** d'une pièce jointe reçue dans Outlook — PDF scannés compris — en moins de
+deux secondes.
 
-Conçue pour un cabinet d'expertise comptable individuel : une boîte Outlook, des centaines de PJ par
-semaine (factures fournisseurs, relevés bancaires, notes de frais, courriers administratifs), et le
-besoin de retrouver **le contenu** d'un PDF en moins de deux secondes.
+Conçu pour un cabinet d'expertise comptable individuel : une boîte mail, des centaines de pièces
+jointes par semaine, et le besoin permanent de remettre la main sur un document dont on ne se
+rappelle ni le nom ni la date, mais dont on sait qu'il contient tel montant ou tel numéro.
 
----
-
-## Ce que fait la solution
-
-| # | Capacité | Composant |
-|---|----------|-----------|
-| 1 | Détecte chaque nouvel email Outlook, en extrait les pièces jointes (PDF **et autres formats**) et le corps du message | Power Automate — flux `01-ingestion-mail` |
-| 2 | Reprend **l'historique complet** de la boîte mail (import de masse rétroactif) | Script Graph `Import-OutlookHistorique.ps1` + flux `02-import-historique` |
-| 3 | Classe automatiquement dans SharePoint selon l'arborescence `Année > Client > Type` avec métadonnées riches | Power Automate + bibliothèque `DocumentsComptables` |
-| 4 | Extrait le texte des PDF, y compris **scannés (OCR)** | Azure AI Document Intelligence (`prebuilt-read` / `prebuilt-invoice`) |
-| 5 | Indexe le contenu **immédiatement** (mode push, pas de crawl) | Azure AI Search |
-| 6 | Recherche plein texte instantanée + facettes + surlignage | Flux `03-recherche-documents` appelé par Power Apps |
-| 7 | Tableau de bord unique : barre de recherche, résultats, aperçu PDF intégré sans téléchargement | Power Apps canvas `DocFlow Compta` |
-| 8 | Journalise chaque échec et envoie un récapitulatif quotidien avec lien direct vers l'email fautif | Liste `JournalTraitement` + flux `04-supervision` |
-| 9 | Cloisonne l'accès (vous + votre assistant), applique rétention et conformité RGPD | Scripts PnP + Microsoft Purview |
+Le dépôt contient **deux solutions au même problème**. Elles ne se remplacent pas : elles répondent
+à deux budgets.
 
 ---
 
-## Arborescence du dépôt
+## ➜ [`webapp/`](webapp/) — Application web, 0 €/mois ✅
 
-```
-docs/                    Dossier de conception — à lire dans l'ordre
-  01-architecture.md               Vue d'ensemble, flux de données, choix techniques
-  02-modele-donnees-sharepoint.md  Colonnes, types, indexation, vues, listes de référence
-  03-flux-power-automate.md        Logique pas à pas des 5 flux, gestion d'erreurs
-  04-recherche-fulltext.md         SharePoint natif vs Azure AI Search : analyse comparative
-  05-power-apps.md                 Écrans, contrôles, formules Power Fx commentées
-  06-securite-rgpd.md              Permissions, secret professionnel, RGPD, rétention
-  07-deploiement.md                Checklist Dev → Recette → Prod
-  08-maintenance.md                Supervision, KPI, runbook d'incident
-  09-import-outlook.md             Import de l'historique et dépôt manuel
+Un seul fichier HTML. Tout s'exécute dans votre navigateur : connexion à Microsoft 365, lecture
+d'Outlook, extraction du texte, OCR des scans, index plein texte, aperçu des PDF. Aucun serveur,
+aucun abonnement, aucune licence.
 
-scripts/
-  provisioning/Provision-SharePoint.ps1   Crée site, listes, colonnes, index, vues
-  provisioning/Set-Securite.ps1           Cloisonne les permissions, désactive le partage externe
-  import/Import-OutlookHistorique.ps1     Import de masse de la boîte Outlook via Microsoft Graph
-  azure/Deploy-AzureAISearch.ps1          Déploie index, suggester, profil de score
-  monitoring/Get-EtatSolution.ps1         Contrôle de santé quotidien
-
-powerautomate/           Définitions de flux (à importer dans une solution Power Platform)
-azure-search/            index.json, datasource.json, skillset.json, indexer.json
-powerapps/formules/      Formules Power Fx par écran (.fx)
-config/                  Variables d'environnement et paramétrage par environnement
+```bash
+cd webapp && python3 -m http.server 8000
+# puis http://localhost:8000/index.html
 ```
 
----
+Un bouton **« Essayer sans compte »** charge neuf documents fictifs : vous voyez l'application
+fonctionner avant toute connexion.
 
-## Démarrage rapide
+**Installation et limites assumées : [`webapp/README.md`](webapp/README.md)**
 
-```powershell
-# 1. Prérequis
-Install-Module PnP.PowerShell -Scope CurrentUser
-Install-Module Microsoft.Graph -Scope CurrentUser
-
-# 2. Créer la structure SharePoint (site, bibliothèque, 28 colonnes, index, vues, référentiels)
-./scripts/provisioning/Provision-SharePoint.ps1 `
-    -TenantUrl "https://moncabinet.sharepoint.com" `
-    -SiteAlias "CabinetCompta" `
-    -Proprietaire "moi@moncabinet.fr" `
-    -Assistant "assistant@moncabinet.fr"
-
-# 3. Verrouiller la sécurité
-./scripts/provisioning/Set-Securite.ps1 -SiteUrl "https://moncabinet.sharepoint.com/sites/CabinetCompta"
-
-# 4. Déployer le moteur de recherche (optionnel au palier 0, requis dès ~3 000 documents)
-./scripts/azure/Deploy-AzureAISearch.ps1 -ServiceName "docflow-compta" -ResourceGroup "rg-docflow"
-
-# 5. Importer l'historique Outlook (test à blanc d'abord)
-./scripts/import/Import-OutlookHistorique.ps1 -Depuis "2023-01-01" -ModeSimulation
-./scripts/import/Import-OutlookHistorique.ps1 -Depuis "2023-01-01"
-
-# 6. Importer la solution Power Platform, rebinder les connexions, activer les flux
-```
-
-Le détail de chaque étape et l'ordre exact de déploiement sont dans
-[`docs/07-deploiement.md`](docs/07-deploiement.md).
+Ce que vous acceptez en échange du coût nul : rien ne tourne quand le navigateur est fermé, l'index
+vit sur un seul poste, et la sauvegarde est à votre charge. Ces trois points sont détaillés sans
+détour dans le README de l'application.
 
 ---
 
-## Recommandation en une phrase
+## ➜ [`docs/`](docs/) + [`scripts/`](scripts/) — Solution Power Platform, ~85–110 €/mois
 
-**SharePoint seul suffit jusqu'à ~2 000 documents nativement textuels ; dès qu'il y a des PDF scannés
-ou plus de 3 000 documents, Azure AI Search en mode push est indispensable** — le crawl SharePoint
-n'offre aucune garantie de délai (5 min à plusieurs heures) et n'applique **aucun OCR** sur les
-factures numérisées, ce qui les rend structurellement introuvables. L'analyse chiffrée est dans
-[`docs/04-recherche-fulltext.md`](docs/04-recherche-fulltext.md).
+Architecture d'entreprise : SharePoint, Power Automate, Power Apps, Azure AI Search. Elle apporte
+ce que la version web ne peut pas offrir — automatisation permanente, index partagé entre plusieurs
+personnes, rétention et journal d'audit gérés par Microsoft Purview.
+
+Le détail du coût est dans [`docs/04 §4.8`](docs/04-recherche-fulltext.md#48-coût-mensuel-estimé-du-palier-2).
+L'essentiel : ~80 € pour le seul abonnement Azure AI Search, plus une licence Power Automate
+Premium imposée par le connecteur HTTP. L'OCR, lui, ne coûte que quelques euros.
+
+| Chapitre | Contenu |
+|---|---|
+| [`01`](docs/01-architecture.md) | Vue d'ensemble, paliers de déploiement, idempotence |
+| [`02`](docs/02-modele-donnees-sharepoint.md) | 38 colonnes, 12 index, 6 vues, 5 listes de référence |
+| [`03`](docs/03-flux-power-automate.md) | Logique pas à pas des 5 flux, gestion d'erreurs |
+| [`04`](docs/04-recherche-fulltext.md) | SharePoint natif vs Azure AI Search, et le coût |
+| [`05`](docs/05-power-apps.md) | Écrans et formules Power Fx commentées |
+| [`06`](docs/06-securite-rgpd.md) | Permissions, secret professionnel, RGPD, rétention |
+| [`07`](docs/07-deploiement.md) | Checklist Dev → Prod, 20 tests de recette |
+| [`08`](docs/08-maintenance.md) | Indicateurs, rythmes, runbook d'incident |
+| [`09`](docs/09-import-outlook.md) | Import de l'historique, quatre chemins d'entrée |
+
+Scripts PowerShell exécutables : provisioning SharePoint, cloisonnement des accès, import de masse
+via Microsoft Graph, déploiement et reconstruction de l'index, contrôle de santé.
+
+---
+
+## Comparaison
+
+| | Application web | Power Platform |
+|---|---|---|
+| **Coût mensuel** | **0 €** | 85–110 € |
+| Recherche dans le contenu des PDF | ✅ | ✅ |
+| OCR des documents scannés | ✅ Tesseract.js, local | ✅ Azure, payant |
+| Délai avant qu'un document soit trouvable | à la synchronisation | ~1 s, automatique |
+| Fonctionne navigateur fermé | ❌ | ✅ |
+| Index partagé avec l'assistant | ❌ | ✅ |
+| Archivage structuré | OneDrive, optionnel | SharePoint, avec métadonnées riches |
+| Rétention, étiquettes, journal d'audit | ❌ | ✅ Purview |
+| Sauvegarde | export JSON manuel | versioning + rétention Microsoft |
+| Licence supplémentaire | aucune | Power Automate Premium |
+
+**Commencez par la version web.** Elle répond au besoin réel — retrouver un document par son
+contenu — et ne coûte rien. Si un jour l'absence d'automatisation ou le partage avec votre
+assistant devient bloquant, le dossier Power Platform est prêt, et le modèle de données comme les
+règles de classification y sont identiques.
+
+---
+
+## Ce que les deux versions ont en commun
+
+- **Tous formats**, pas seulement les PDF : Word, Excel, CSV, images, messages.
+- **Déduplication par empreinte SHA-256** : rejouer un import ne crée jamais de doublon.
+- **Rattachement client** par adresse exacte, puis domaine, puis libellé dans l'objet — l'adresse
+  exacte l'emporte toujours, parce qu'un domaine générique sert plusieurs clients.
+- **Règles de classification éditables** sans toucher au code.
+- **Lien permanent vers le message d'origine** dans Outlook, pour tout ce qui demande une
+  vérification manuelle.
+- **Aucune suppression automatique** de pièce comptable.
+
+---
+
+## Journal des versions
+
+[`CHANGELOG.md`](CHANGELOG.md)

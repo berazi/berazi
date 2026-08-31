@@ -4,6 +4,40 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 Une ligne par livraison. Sans ce journal, la question « depuis quand ce champ n'est plus rempli ? »
 n'a pas de réponse.
 
+## 2.0.0 — 2026-08-31
+
+Version web autonome, **coût zéro**. La solution Power Platform est conservée : elle répond à un
+autre budget, pas à un autre besoin.
+
+### Ajouté
+- `webapp/index.html` — application complète en un fichier, exécutée entièrement dans le navigateur
+  - connexion Microsoft 365 par MSAL.js (flux PKCE, sans secret)
+  - lecture d'Outlook via Microsoft Graph : pagination réelle, respect de `Retry-After`
+  - extraction du texte des PDF par pdf.js, OCR des scans par Tesseract.js
+  - index inversé écrit à la main : normalisation française, pondération par champ, idf,
+    correspondance par préfixe sur le dernier terme
+  - stockage IndexedDB, écritures par lot
+  - aperçu PDF page par page, sans téléchargement
+  - archivage optionnel dans OneDrive (`DocFlow/Année/Client/Type`)
+  - référentiels clients et règles de classification éditables dans l'interface
+  - export et import de sauvegarde JSON
+  - mode démonstration : neuf documents fictifs, sans connexion
+- `webapp/README.md` — installation, inscription Entra ID, limites assumées
+
+### Modifié
+- `README.md` — présente les deux solutions et leur comparaison chiffrée
+
+### Décisions de cette version
+- **Le coût nul se paie en trois renoncements**, énoncés sans détour : aucune automatisation
+  navigateur fermé, index local à un poste, sauvegarde à la charge de l'utilisateur.
+- **Un PDF est réputé scanné sous 60 caractères par page.** L'OCR ne se déclenche que dans ce cas,
+  et seulement sur demande : sans ce garde-fou, l'import de documents déjà lisibles durerait des
+  heures pour rien.
+- **La recherche exige tous les termes.** Le mode « au moins un » ramènerait toute la base dès
+  qu'on tape « facture ».
+- **Aucune copie des documents ne sort de chez Microsoft** — il n'y a plus d'index hébergé
+  ailleurs, ce qui simplifie le registre des traitements par rapport à la version Azure.
+
 ## 1.0.0 — 2026-08-31
 
 Version initiale : dossier de conception complet et outillage de déploiement.

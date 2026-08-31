@@ -1,0 +1,2080 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DocFlow Compta</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🗂️</text></svg>">
+
+<!--
+  DocFlow Compta — application web autonome, coût zéro.
+
+  Tout s'exécute dans le navigateur : aucun serveur, aucun abonnement.
+    · MSAL.js            connexion à votre compte Microsoft 365
+    · Microsoft Graph    lecture d'Outlook, archivage dans OneDrive
+    · pdf.js             extraction du texte des PDF
+    · Tesseract.js       OCR des PDF scannés (WebAssembly, local)
+    · IndexedDB          stockage local des métadonnées et du texte
+    · index inversé      recherche plein texte instantanée, écrite à la main
+
+  Voir README.md pour l'installation et les limites assumées.
+-->
+
+<script src="https://cdn.jsdelivr.net/npm/@azure/msal-browser@3.28.1/lib/msal-browser.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/5.1.1/tesseract.min.js"></script>
+
+<style>
+:root {
+  --papier:#E9ECF1; --surface:#FFFFFF; --surface2:#F4F6F9; --surface3:#EDF0F5;
+  --encre:#14181F; --encre2:#56606F; --encre3:#828D9D;
+  --reglure:#D2D8E1; --reglure2:#E4E8EE;
+  --tampon:#A32638; --tamponBg:#FBEEF0;
+  --vert:#1C6B58; --vertBg:#E8F3F0;
+  --ambre:#8A5A00; --ambreBg:#FBF2E0;
+  --surlignage:#FFF0B8;
+  --sans:"Segoe UI",system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif;
+  --mono:ui-monospace,"SFMono-Regular",Consolas,"Liberation Mono",monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --papier:#0F1217; --surface:#171B22; --surface2:#1D222B; --surface3:#222833;
+    --encre:#E7EAEF; --encre2:#A0AAB8; --encre3:#7B8593;
+    --reglure:#2B323C; --reglure2:#232932;
+    --tampon:#F08494; --tamponBg:#2C1A1F;
+    --vert:#57C0A5; --vertBg:#142622;
+    --ambre:#E0A73F; --ambreBg:#2A2114;
+    --surlignage:#4A3B12;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --papier:#0F1217; --surface:#171B22; --surface2:#1D222B; --surface3:#222833;
+  --encre:#E7EAEF; --encre2:#A0AAB8; --encre3:#7B8593;
+  --reglure:#2B323C; --reglure2:#232932;
+  --tampon:#F08494; --tamponBg:#2C1A1F;
+  --vert:#57C0A5; --vertBg:#142622;
+  --ambre:#E0A73F; --ambreBg:#2A2114;
+  --surlignage:#4A3B12;
+  color-scheme:dark;
+}
+
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0; background:var(--papier); color:var(--encre);
+  font-family:var(--sans); font-size:14px; line-height:1.5;
+  -webkit-font-smoothing:antialiased; overflow:hidden;
+}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--tampon);outline-offset:2px;border-radius:3px}
+[hidden]{display:none!important}
+
+/* ── Barre supérieure ─────────────────────────────────────────────── */
+#app{display:flex;flex-direction:column;height:100vh}
+.topbar{
+  display:flex;align-items:center;gap:14px;padding:10px 16px;
+  background:var(--surface);border-bottom:1px solid var(--reglure);flex:none;
+}
+.logo{font-weight:700;font-size:14.5px;letter-spacing:-.01em;white-space:nowrap}
+.logo span{color:var(--tampon)}
+.champ-recherche{
+  flex:1;display:flex;align-items:center;gap:9px;min-width:0;max-width:640px;
+  background:var(--surface2);border:1px solid var(--reglure);border-radius:4px;padding:0 11px;
+}
+.champ-recherche:focus-within{border-color:var(--tampon);background:var(--surface)}
+.champ-recherche input{flex:1;min-width:0;border:0;background:transparent;padding:9px 0;outline:0}
+.champ-recherche svg{flex:none;opacity:.5}
+.compte-resultats{font-family:var(--mono);font-size:11px;color:var(--encre3);white-space:nowrap;font-variant-numeric:tabular-nums}
+.topbar .droite{margin-left:auto;display:flex;align-items:center;gap:8px}
+
+.btn{
+  border:1px solid var(--reglure);background:var(--surface);color:var(--encre2);
+  padding:7px 12px;border-radius:4px;font-size:12.5px;font-weight:600;white-space:nowrap;
+}
+.btn:hover:not(:disabled){border-color:var(--encre3);color:var(--encre)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.primaire{background:var(--tampon);border-color:var(--tampon);color:#fff}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .btn.primaire{color:#22060B}}
+:root[data-theme="dark"] .btn.primaire{color:#22060B}
+.btn.primaire:hover:not(:disabled){filter:brightness(1.08)}
+.btn.mini{padding:4px 8px;font-size:11.5px}
+.btn.lien{border:0;background:transparent;color:var(--tampon);padding:4px 6px;text-decoration:underline;text-underline-offset:3px}
+
+/* ── Onglets ──────────────────────────────────────────────────────── */
+.onglets{display:flex;gap:2px;padding:0 16px;background:var(--surface);border-bottom:1px solid var(--reglure);flex:none}
+.onglet{
+  border:0;background:transparent;padding:9px 14px;font-size:12.5px;font-weight:600;
+  color:var(--encre3);border-bottom:2px solid transparent;margin-bottom:-1px;
+}
+.onglet[aria-selected="true"]{color:var(--tampon);border-bottom-color:var(--tampon)}
+.onglet .badge{
+  display:inline-block;margin-left:6px;background:var(--tamponBg);color:var(--tampon);
+  font-family:var(--mono);font-size:10px;padding:1px 5px;border-radius:8px;font-weight:600;
+}
+
+main{flex:1;min-height:0;overflow:hidden}
+.vue{height:100%;overflow:auto}
+.vue.colonnes{display:grid;grid-template-columns:220px minmax(280px,360px) 1fr;overflow:hidden}
+@media (max-width:1100px){.vue.colonnes{grid-template-columns:200px 1fr}.col-detail{display:none}}
+@media (max-width:720px){.vue.colonnes{grid-template-columns:1fr}.col-filtres{display:none}}
+.col{overflow:auto;border-right:1px solid var(--reglure);padding:14px;min-width:0}
+.col:last-child{border-right:0}
+.col-filtres{background:var(--surface2)}
+.col-resultats{background:var(--surface)}
+.col-detail{background:var(--surface2)}
+
+.titre-col{
+  font-family:var(--mono);font-size:9.5px;font-weight:600;letter-spacing:.12em;
+  text-transform:uppercase;color:var(--encre3);margin:0 0 10px;
+}
+.titre-col:not(:first-child){margin-top:20px}
+
+/* ── Filtres ──────────────────────────────────────────────────────── */
+.facette{
+  display:flex;justify-content:space-between;gap:8px;align-items:center;
+  padding:5px 7px;border-radius:3px;font-size:12.5px;color:var(--encre2);cursor:pointer;
+  border:1px solid transparent;background:none;width:100%;text-align:left;
+}
+.facette:hover{background:var(--surface3)}
+.facette[aria-pressed="true"]{background:var(--tamponBg);color:var(--tampon);border-color:var(--tampon);font-weight:600}
+.facette .n{font-family:var(--mono);font-size:11px;font-variant-numeric:tabular-nums;opacity:.75}
+.facette .v{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+label.champ{display:block;margin-bottom:10px}
+label.champ>span{
+  display:block;font-family:var(--mono);font-size:9.5px;letter-spacing:.1em;
+  text-transform:uppercase;color:var(--encre3);margin-bottom:4px;
+}
+input[type=text],input[type=date],input[type=number],input[type=password],select,textarea{
+  width:100%;background:var(--surface);border:1px solid var(--reglure);
+  border-radius:3px;padding:6px 8px;font-size:12.5px;
+}
+textarea{resize:vertical;min-height:70px;font-family:var(--mono);font-size:11.5px;line-height:1.6}
+.ligne{display:flex;gap:8px}
+.ligne>*{flex:1;min-width:0}
+.case{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--encre2);margin-bottom:7px;cursor:pointer}
+.case input{width:auto;flex:none}
+
+/* ── Résultats ────────────────────────────────────────────────────── */
+.resultat{
+  display:block;width:100%;text-align:left;background:var(--surface);
+  border:1px solid var(--reglure2);border-left:3px solid var(--encre3);
+  padding:9px 11px;margin-bottom:8px;border-radius:0 3px 3px 0;
+}
+.resultat:hover{border-color:var(--reglure);background:var(--surface2)}
+.resultat[aria-current="true"]{background:var(--surface2);border-color:var(--reglure);border-left-color:var(--tampon)}
+.resultat .t{font-weight:600;font-size:12.5px;margin-bottom:3px;word-break:break-word}
+.resultat .x{color:var(--encre2);font-size:12px;line-height:1.45}
+.resultat .x mark{background:var(--surlignage);color:var(--encre);font-weight:600;padding:0 1px;border-radius:2px}
+.resultat .m{color:var(--encre3);font-size:10.5px;font-family:var(--mono);margin-top:5px;font-variant-numeric:tabular-nums}
+
+.etat-vide{padding:32px 16px;text-align:center;color:var(--encre3);font-size:13px;line-height:1.7}
+.etat-vide b{display:block;color:var(--encre2);font-size:14px;margin-bottom:8px}
+
+/* ── Détail ───────────────────────────────────────────────────────── */
+.apercu{
+  background:var(--surface);border:1px solid var(--reglure);border-radius:3px;
+  min-height:240px;max-height:52vh;overflow:auto;display:flex;
+  align-items:center;justify-content:center;padding:8px;margin-bottom:12px;
+}
+.apercu canvas{max-width:100%;height:auto;box-shadow:0 1px 6px rgba(0,0,0,.14)}
+.apercu .placeholder{font-family:var(--mono);font-size:11px;color:var(--encre3);text-align:center;line-height:1.8;padding:20px}
+.apercu-nav{display:flex;align-items:center;gap:8px;justify-content:center;margin-bottom:12px;font-family:var(--mono);font-size:11px;color:var(--encre3)}
+
+dl.meta{margin:0;font-size:12px}
+dl.meta>div{padding:6px 0;border-bottom:1px solid var(--reglure2)}
+dl.meta>div:last-child{border-bottom:0}
+dl.meta dt{font-family:var(--mono);font-size:9px;letter-spacing:.1em;text-transform:uppercase;color:var(--encre3);margin-bottom:2px}
+dl.meta dd{margin:0;word-break:break-word}
+dl.meta dd a{color:var(--tampon)}
+.actions{display:flex;gap:6px;flex-wrap:wrap;margin:14px 0}
+
+.pastille{
+  display:inline-block;font-family:var(--mono);font-size:10px;font-weight:600;
+  letter-spacing:.05em;text-transform:uppercase;padding:2px 7px;border-radius:2px;
+}
+.p-rouge{background:var(--tamponBg);color:var(--tampon)}
+.p-vert{background:var(--vertBg);color:var(--vert)}
+.p-ambre{background:var(--ambreBg);color:var(--ambre)}
+.p-neutre{background:var(--surface3);color:var(--encre2)}
+
+/* ── Vues pleine largeur ──────────────────────────────────────────── */
+.vue-large{max-width:940px;margin:0 auto;padding:24px 20px 60px}
+.carte{
+  background:var(--surface);border:1px solid var(--reglure);border-radius:4px;
+  padding:20px;margin-bottom:18px;
+}
+.carte>h2{margin:0 0 4px;font-size:16px}
+.carte>.sous{margin:0 0 18px;color:var(--encre2);font-size:13px;line-height:1.6}
+.carte h3{font-size:13px;margin:20px 0 10px}
+
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th,td{text-align:left;padding:7px 9px;border-bottom:1px solid var(--reglure2);vertical-align:top}
+th{font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--encre3);font-weight:600}
+td.num,th.num{font-variant-numeric:tabular-nums;text-align:right}
+.zone-table{overflow-x:auto}
+
+.journal{
+  font-family:var(--mono);font-size:11.5px;line-height:1.65;background:var(--surface2);
+  border:1px solid var(--reglure2);border-radius:3px;padding:12px;
+  max-height:280px;overflow:auto;white-space:pre-wrap;word-break:break-word;
+}
+.journal .ok{color:var(--vert)}
+.journal .err{color:var(--tampon)}
+.journal .warn{color:var(--ambre)}
+.journal .dim{color:var(--encre3)}
+
+.barre-progres{height:5px;background:var(--surface3);border-radius:3px;overflow:hidden;margin:10px 0}
+.barre-progres>div{height:100%;background:var(--tampon);width:0;transition:width .25s ease}
+
+.note{
+  border-left:2px solid var(--reglure);padding:8px 0 8px 14px;color:var(--encre2);
+  font-size:12.5px;line-height:1.6;margin:14px 0;
+}
+.note b{color:var(--encre)}
+.note.attention{border-left-color:var(--ambre)}
+.note.danger{border-left-color:var(--tampon)}
+
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:1px;background:var(--reglure);border:1px solid var(--reglure);border-radius:3px;overflow:hidden}
+.stats>div{background:var(--surface);padding:12px 14px}
+.stats dt{font-family:var(--mono);font-size:9.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--encre3);margin-bottom:4px}
+.stats dd{margin:0;font-size:18px;font-weight:600;font-variant-numeric:tabular-nums}
+
+/* ── Toasts ───────────────────────────────────────────────────────── */
+#toasts{position:fixed;bottom:16px;right:16px;display:flex;flex-direction:column;gap:8px;z-index:50;max-width:min(380px,90vw)}
+.toast{
+  background:var(--surface);border:1px solid var(--reglure);border-left:3px solid var(--encre3);
+  border-radius:3px;padding:10px 14px;font-size:12.5px;box-shadow:0 6px 22px -10px rgba(0,0,0,.45);
+  animation:entree .18s ease;
+}
+.toast.ok{border-left-color:var(--vert)}
+.toast.err{border-left-color:var(--tampon)}
+.toast.warn{border-left-color:var(--ambre)}
+@keyframes entree{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* ── Écran d'accueil / configuration ──────────────────────────────── */
+#ecranConfig{
+  position:fixed;inset:0;background:var(--papier);z-index:60;overflow:auto;
+  display:flex;align-items:flex-start;justify-content:center;padding:40px 20px;
+}
+#ecranConfig .boite{max-width:620px;width:100%}
+#ecranConfig h1{font-size:26px;margin:0 0 8px;letter-spacing:-.02em}
+#ecranConfig .accroche{color:var(--encre2);font-size:14px;margin:0 0 24px;line-height:1.6}
+ol.etapes{padding-left:20px;margin:0;font-size:13px;line-height:1.75;color:var(--encre2)}
+ol.etapes li{margin-bottom:10px}
+ol.etapes code,.carte code,.note code,dl.meta code{
+  font-family:var(--mono);font-size:.86em;background:var(--surface2);
+  border:1px solid var(--reglure2);border-radius:2px;padding:1px 4px;
+}
+.spinner{
+  display:inline-block;width:12px;height:12px;border:2px solid var(--reglure);
+  border-top-color:var(--tampon);border-radius:50%;animation:tourne .7s linear infinite;vertical-align:-2px;
+}
+@keyframes tourne{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+
+<!-- ══════════════════════════════════════════════ Écran de configuration ══ -->
+<div id="ecranConfig">
+  <div class="boite">
+    <h1>DocFlow <span style="color:var(--tampon)">Compta</span></h1>
+    <p class="accroche">
+      Recherche plein texte dans le contenu de vos pièces jointes Outlook — PDF scannés compris.
+      Tout s'exécute dans ce navigateur. Aucun serveur, aucun abonnement, aucune donnée envoyée
+      ailleurs que chez Microsoft, où vos mails sont déjà.
+    </p>
+
+    <div class="carte">
+      <h2>Connexion à votre boîte Microsoft 365</h2>
+      <p class="sous">
+        Il faut déclarer l'application une seule fois dans votre annuaire Microsoft, pour que
+        votre boîte accepte qu'elle la lise. C'est gratuit et cela prend cinq minutes.
+      </p>
+      <ol class="etapes">
+        <li>Ouvrez <code>entra.microsoft.com</code> → <b>Applications</b> → <b>Inscriptions d'applications</b> → <b>Nouvelle inscription</b>.</li>
+        <li>Nom : <code>DocFlow Compta</code>. Comptes pris en charge : <b>ce répertoire uniquement</b>.</li>
+        <li>URI de redirection : type <b>Application monopage (SPA)</b>, valeur <code id="uriRedirection">—</code></li>
+        <li>Une fois créée, onglet <b>API autorisations</b> → ajouter les autorisations déléguées Microsoft Graph : <code>Mail.Read</code>, <code>Files.ReadWrite</code>, <code>User.Read</code>.</li>
+        <li>Copiez l'<b>ID d'application (client)</b> et collez-le ci-dessous.</li>
+      </ol>
+
+      <label class="champ" style="margin-top:18px">
+        <span>ID d'application (client)</span>
+        <input type="text" id="cfgClientId" placeholder="00000000-0000-0000-0000-000000000000" autocomplete="off">
+      </label>
+      <label class="champ">
+        <span>ID d'annuaire (locataire) — facultatif, améliore la connexion</span>
+        <input type="text" id="cfgTenantId" placeholder="common" autocomplete="off">
+      </label>
+
+      <div class="actions">
+        <button class="btn primaire" id="btnEnregistrerConfig">Enregistrer et se connecter</button>
+        <button class="btn" id="btnModeDemo">Essayer sans compte (données de démonstration)</button>
+      </div>
+
+      <p class="note">
+        <b>Ce qui sort de votre poste :</b> rien. L'application parle directement à Microsoft Graph
+        depuis votre navigateur. Le texte extrait, les métadonnées et l'index restent dans le
+        stockage local de ce navigateur. Aucun tiers, aucun hébergeur, aucun service payant.
+      </p>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════ Application ══ -->
+<div id="app" hidden>
+
+  <header class="topbar">
+    <div class="logo">DocFlow <span>Compta</span></div>
+    <div class="champ-recherche">
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8">
+        <circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 L14.5 14.5"/>
+      </svg>
+      <input type="text" id="saisieRecherche" placeholder="Rechercher dans le contenu des documents…"
+             autocomplete="off" spellcheck="false" aria-label="Recherche plein texte">
+    </div>
+    <div class="compte-resultats" id="compteResultats"></div>
+    <div class="droite">
+      <button class="btn" id="btnSyncRapide" title="Importer les nouveaux mails depuis la dernière synchronisation">Synchroniser</button>
+      <button class="btn mini" id="btnTheme" title="Changer de thème" aria-label="Changer de thème">◐</button>
+    </div>
+  </header>
+
+  <nav class="onglets" role="tablist">
+    <button class="onglet" role="tab" aria-selected="true"  data-vue="recherche">Recherche</button>
+    <button class="onglet" role="tab" aria-selected="false" data-vue="import">Import Outlook</button>
+    <button class="onglet" role="tab" aria-selected="false" data-vue="anomalies">À classer <span class="badge" id="badgeAnomalies" hidden>0</span></button>
+    <button class="onglet" role="tab" aria-selected="false" data-vue="referentiels">Référentiels</button>
+    <button class="onglet" role="tab" aria-selected="false" data-vue="reglages">Réglages</button>
+  </nav>
+
+  <main>
+
+    <!-- ─────────────────────────────────────────────── Vue Recherche ── -->
+    <div class="vue colonnes" id="vue-recherche">
+
+      <aside class="col col-filtres">
+        <div class="titre-col">Année</div>
+        <div id="facettesAnnee"></div>
+        <div class="titre-col">Client</div>
+        <div id="facettesClient"></div>
+        <div class="titre-col">Type de document</div>
+        <div id="facettesType"></div>
+        <div class="titre-col">Format</div>
+        <div id="facettesExt"></div>
+        <div class="titre-col">Période</div>
+        <label class="champ"><span>Du</span><input type="date" id="filtreDu"></label>
+        <label class="champ"><span>Au</span><input type="date" id="filtreAu"></label>
+        <label class="case"><input type="checkbox" id="filtreScannes"> Uniquement les documents océrisés</label>
+        <button class="btn mini" id="btnResetFiltres" style="width:100%;margin-top:10px">Réinitialiser les filtres</button>
+      </aside>
+
+      <section class="col col-resultats">
+        <div class="titre-col">Résultats</div>
+        <div id="listeResultats"></div>
+        <div id="pagination" style="display:flex;gap:6px;align-items:center;margin-top:12px" hidden>
+          <button class="btn mini" id="btnPrec">← Précédents</button>
+          <button class="btn mini" id="btnSuiv">Suivants →</button>
+          <span class="compte-resultats" id="libellePagination"></span>
+        </div>
+      </section>
+
+      <section class="col col-detail" id="colDetail">
+        <div class="etat-vide"><b>Aucun document sélectionné</b>Choisissez un résultat pour l'afficher.</div>
+      </section>
+    </div>
+
+    <!-- ───────────────────────────────────────────────── Vue Import ── -->
+    <div class="vue" id="vue-import" hidden>
+      <div class="vue-large">
+
+        <div class="carte">
+          <h2>Importer depuis Outlook</h2>
+          <p class="sous">
+            Lit vos messages, en extrait les pièces jointes, en tire le texte et les indexe.
+            Rejouer une période déjà traitée ne crée aucun doublon : chaque fichier est identifié
+            par l'empreinte SHA-256 de son contenu.
+          </p>
+
+          <div class="ligne">
+            <label class="champ"><span>Du</span><input type="date" id="impDu"></label>
+            <label class="champ"><span>Au</span><input type="date" id="impAu"></label>
+            <label class="champ"><span>Dossier</span><select id="impDossier"><option value="inbox">Boîte de réception</option></select></label>
+          </div>
+
+          <div class="ligne">
+            <label class="champ"><span>Expéditeur contient (facultatif)</span><input type="text" id="impExpediteur" placeholder="edf.fr"></label>
+            <label class="champ"><span>Extensions acceptées</span><input type="text" id="impExtensions" value="pdf,docx,doc,xlsx,xls,csv,txt,png,jpg,jpeg,tiff"></label>
+          </div>
+
+          <label class="case"><input type="checkbox" id="impSimulation" checked> <b>Simulation</b> — analyser sans rien enregistrer</label>
+          <label class="case"><input type="checkbox" id="impOcr"> Océriser les PDF sans texte (lent : quelques secondes par page, mais gratuit)</label>
+          <label class="case"><input type="checkbox" id="impArchiver"> Archiver une copie classée dans OneDrive (<code>/DocFlow/Année/Client/Type</code>)</label>
+          <label class="case"><input type="checkbox" id="impCorps"> Indexer aussi le corps des messages</label>
+
+          <div class="actions">
+            <button class="btn primaire" id="btnLancerImport">Lancer</button>
+            <button class="btn" id="btnArreterImport" disabled>Arrêter</button>
+          </div>
+
+          <div class="barre-progres" id="zoneProgres" hidden><div id="barreProgres"></div></div>
+          <div class="journal" id="journalImport" hidden></div>
+        </div>
+
+        <div class="carte">
+          <h2>Déposer des fichiers à la main</h2>
+          <p class="sous">Pour les documents qui n'arrivent pas par mail : scannés, téléchargés d'un portail, remis en main propre.</p>
+          <div class="ligne">
+            <label class="champ"><span>Client</span><select id="depotClient"></select></label>
+            <label class="champ"><span>Type</span><select id="depotType"></select></label>
+          </div>
+          <input type="file" id="depotFichiers" multiple accept=".pdf,.png,.jpg,.jpeg,.tiff,.docx,.xlsx,.csv,.txt">
+          <div class="journal" id="journalDepot" hidden style="margin-top:12px"></div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- ────────────────────────────────────────────── Vue Anomalies ── -->
+    <div class="vue" id="vue-anomalies" hidden>
+      <div class="vue-large">
+        <div class="carte">
+          <h2>Documents à classer</h2>
+          <p class="sous">
+            Expéditeurs non rattachés à un client. Rattacher ici <b>et</b> enregistrer l'adresse
+            dans le référentiel évite de recommencer le mois prochain.
+          </p>
+          <div class="zone-table"><table id="tableAnomalies"></table></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ─────────────────────────────────────────── Vue Référentiels ── -->
+    <div class="vue" id="vue-referentiels" hidden>
+      <div class="vue-large">
+
+        <div class="carte">
+          <h2>Clients</h2>
+          <p class="sous">
+            Le rattachement suit cet ordre : adresse exacte, puis domaine, puis nom du client
+            présent dans l'objet. L'adresse exacte l'emporte toujours — un domaine générique
+            comme <code>orange.fr</code> sert plusieurs clients.
+          </p>
+          <div class="zone-table"><table id="tableClients"></table></div>
+          <div class="actions"><button class="btn" id="btnAjouterClient">Ajouter un client</button></div>
+        </div>
+
+        <div class="carte">
+          <h2>Règles de classification</h2>
+          <p class="sous">
+            Évaluées par priorité croissante ; la première qui correspond gagne. Un motif par ligne,
+            insensible à la casse et aux accents.
+          </p>
+          <div class="zone-table"><table id="tableRegles"></table></div>
+          <div class="actions"><button class="btn" id="btnAjouterRegle">Ajouter une règle</button></div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- ───────────────────────────────────────────────── Vue Réglages ── -->
+    <div class="vue" id="vue-reglages" hidden>
+      <div class="vue-large">
+
+        <div class="carte">
+          <h2>État</h2>
+          <dl class="stats" id="statsGenerales"></dl>
+          <div class="actions">
+            <button class="btn" id="btnPersister">Protéger le stockage local</button>
+            <button class="btn" id="btnReindexer">Reconstruire l'index</button>
+          </div>
+          <p class="note attention" id="notePersistance"></p>
+        </div>
+
+        <div class="carte">
+          <h2>Sauvegarde</h2>
+          <p class="sous">
+            L'index vit dans ce navigateur. Un profil effacé, un poste changé, et il disparaît —
+            vos mails restent intacts dans Outlook, mais tout le texte extrait serait à refaire.
+            <b>Exportez régulièrement.</b>
+          </p>
+          <div class="actions">
+            <button class="btn primaire" id="btnExporter">Exporter la base (JSON)</button>
+            <label class="btn" style="display:inline-block">
+              Importer une sauvegarde<input type="file" id="fichierImport" accept=".json" hidden>
+            </label>
+          </div>
+        </div>
+
+        <div class="carte">
+          <h2>Compte</h2>
+          <dl class="meta" id="infosCompte"></dl>
+          <div class="actions">
+            <button class="btn" id="btnSeConnecter">Se connecter</button>
+            <button class="btn" id="btnSeDeconnecter">Se déconnecter</button>
+          </div>
+          <h3>Configuration</h3>
+          <label class="champ"><span>ID d'application (client)</span><input type="text" id="regClientId"></label>
+          <label class="champ"><span>ID d'annuaire (locataire)</span><input type="text" id="regTenantId"></label>
+          <div class="actions"><button class="btn" id="btnMajConfig">Enregistrer</button></div>
+        </div>
+
+        <div class="carte">
+          <h2>Effacer</h2>
+          <p class="sous">Supprime tout le contenu local. Vos mails et vos fichiers OneDrive ne sont pas touchés.</p>
+          <div class="actions"><button class="btn" id="btnPurger">Effacer la base locale</button></div>
+        </div>
+
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<div id="toasts" aria-live="polite"></div>
+
+<script>
+"use strict";
+
+/* ════════════════════════════════════════════════════════════════════════
+   0. Utilitaires
+   ════════════════════════════════════════════════════════════════════════ */
+
+const $  = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+
+const echapper = s => String(s ?? "").replace(/[&<>"']/g, c =>
+  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+function toast(message, genre = "", duree = 4200) {
+  const el = document.createElement("div");
+  el.className = "toast " + genre;
+  el.textContent = message;
+  $("#toasts").appendChild(el);
+  setTimeout(() => el.remove(), duree);
+}
+
+function journaliser(cible, texte, genre = "") {
+  const zone = $(cible);
+  zone.hidden = false;
+  const heure = new Date().toLocaleTimeString("fr-FR");
+  zone.insertAdjacentHTML("beforeend",
+    `<div class="${genre}"><span class="dim">${heure}</span>  ${echapper(texte)}</div>`);
+  zone.scrollTop = zone.scrollHeight;
+}
+
+/** Normalisation partagée par l'indexation et la recherche : sans elle,
+ *  « déclaration » saisi sans accent ne trouverait rien. */
+const normaliser = s => String(s ?? "")
+  .normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+const tokeniser = s => normaliser(s).split(/[^a-z0-9]+/).filter(t => t.length >= 2 && t.length <= 40);
+
+async function sha256(buffer) {
+  const h = await crypto.subtle.digest("SHA-256", buffer);
+  return Array.from(new Uint8Array(h)).map(b => b.toString(16).padStart(2, "0")).join("");
+}
+
+const nomSur = (nom, max = 120) => {
+  let s = String(nom || "sans-nom").replace(/[\\/:*?"<>|#%&{}~]/g, "-").replace(/\s+/g, " ").trim();
+  if (s.length > max) {
+    const pt = s.lastIndexOf(".");
+    const ext = pt > 0 ? s.slice(pt) : "";
+    s = s.slice(0, max - ext.length) + ext;
+  }
+  return s || "sans-nom";
+};
+
+const formaterOctets = o =>
+  o > 1073741824 ? (o / 1073741824).toFixed(2) + " Go"
+  : o > 1048576   ? (o / 1048576).toFixed(1) + " Mo"
+  : o > 1024      ? Math.round(o / 1024) + " Ko"
+  : o + " o";
+
+const formaterDate = d => d ? new Date(d).toLocaleDateString("fr-FR") : "—";
+const formaterDateHeure = d => d
+  ? new Date(d).toLocaleString("fr-FR", { dateStyle: "long", timeStyle: "short" })
+  : "—";
+
+const extensionDe = nom => (nom.split(".").pop() || "").toLowerCase();
+
+const TYPES_DOCUMENT = [
+  "Facture fournisseur", "Facture client", "Relevé bancaire", "Note de frais",
+  "Déclaration fiscale", "Bulletin de paie", "Contrat", "Courrier administratif",
+  "Justificatif divers", "Corps de mail", "Non déterminé"
+];
+
+const NON_CLASSE = "_NON CLASSÉ";
+
+
+/* ════════════════════════════════════════════════════════════════════════
+   1. Stockage local (IndexedDB)
+   ════════════════════════════════════════════════════════════════════════ */
+
+const DB = {
+  nom: "docflow", version: 1, handle: null,
+
+  async ouvrir() {
+    if (this.handle) return this.handle;
+    this.handle = await new Promise((resolve, reject) => {
+      const req = indexedDB.open(this.nom, this.version);
+      req.onupgradeneeded = e => {
+        const db = e.target.result;
+        if (!db.objectStoreNames.contains("documents")) {
+          const s = db.createObjectStore("documents", { keyPath: "id" });
+          s.createIndex("messageId", "messageId", { unique: false });
+          s.createIndex("recu", "recu", { unique: false });
+          s.createIndex("client", "client", { unique: false });
+        }
+        if (!db.objectStoreNames.contains("clients"))  db.createObjectStore("clients",  { keyPath: "id", autoIncrement: true });
+        if (!db.objectStoreNames.contains("regles"))   db.createObjectStore("regles",   { keyPath: "id", autoIncrement: true });
+        if (!db.objectStoreNames.contains("params"))   db.createObjectStore("params",   { keyPath: "cle" });
+        if (!db.objectStoreNames.contains("fichiers")) db.createObjectStore("fichiers", { keyPath: "id" });
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror   = () => reject(req.error);
+    });
+    return this.handle;
+  },
+
+  _tx(magasin, mode) {
+    return this.handle.transaction(magasin, mode).objectStore(magasin);
+  },
+  _p(requete) {
+    return new Promise((res, rej) => { requete.onsuccess = () => res(requete.result); requete.onerror = () => rej(requete.error); });
+  },
+
+  tout(magasin)          { return this._p(this._tx(magasin, "readonly").getAll()); },
+  lire(magasin, cle)     { return this._p(this._tx(magasin, "readonly").get(cle)); },
+  ecrire(magasin, objet) { return this._p(this._tx(magasin, "readwrite").put(objet)); },
+  effacer(magasin, cle)  { return this._p(this._tx(magasin, "readwrite").delete(cle)); },
+  vider(magasin)         { return this._p(this._tx(magasin, "readwrite").clear()); },
+
+  async param(cle, valeur) {
+    if (valeur === undefined) { const r = await this.lire("params", cle); return r ? r.valeur : undefined; }
+    return this.ecrire("params", { cle, valeur });
+  },
+
+  /** Écriture par lot : une seule transaction pour N documents.
+   *  Une transaction par document ferait s'effondrer l'import au-delà de
+   *  quelques centaines de fichiers. */
+  ecrireLot(magasin, objets) {
+    return new Promise((res, rej) => {
+      const tx = this.handle.transaction(magasin, "readwrite");
+      const st = tx.objectStore(magasin);
+      objets.forEach(o => st.put(o));
+      tx.oncomplete = () => res();
+      tx.onerror    = () => rej(tx.error);
+    });
+  }
+};
+
+
+/* ════════════════════════════════════════════════════════════════════════
+   2. Index inversé — la recherche plein texte
+   ════════════════════════════════════════════════════════════════════════
+
+   Écrit à la main plutôt qu'emprunté à une bibliothèque : on maîtrise la
+   normalisation française (accents), la pondération par champ, et il n'y a
+   rien à charger. Reconstruit en mémoire au démarrage — quelques dizaines de
+   millisecondes pour plusieurs milliers de documents.                        */
+
+const Index = {
+  postings: new Map(),   // token -> Map(docId -> poids)
+  docs: new Map(),       // docId -> document
+  nbDocs: 0,
+
+  vider() { this.postings.clear(); this.docs.clear(); this.nbDocs = 0; },
+
+  ajouter(doc) {
+    this.docs.set(doc.id, doc);
+    this.nbDocs = this.docs.size;
+    const champs = [
+      [doc.nom, 3], [doc.objet, 2], [doc.expediteurNom, 2], [doc.expediteur, 2],
+      [doc.client, 2], [doc.type, 1.5], [doc.numeroFacture, 5], [doc.texte, 1]
+    ];
+    for (const [valeur, poids] of champs) {
+      if (!valeur) continue;
+      for (const t of tokeniser(valeur)) {
+        let p = this.postings.get(t);
+        if (!p) { p = new Map(); this.postings.set(t, p); }
+        p.set(doc.id, (p.get(doc.id) || 0) + poids);
+      }
+    }
+  },
+
+  retirer(id) {
+    if (!this.docs.has(id)) return;
+    this.docs.delete(id);
+    for (const [t, p] of this.postings) {
+      if (p.delete(id) && p.size === 0) this.postings.delete(t);
+    }
+    this.nbDocs = this.docs.size;
+  },
+
+  reconstruire(documents) {
+    this.vider();
+    for (const d of documents) this.ajouter(d);
+  },
+
+  /** Renvoie l'ensemble des docId pour un token, préfixe autorisé.
+   *  Le préfixe sur le dernier terme permet la recherche au fil de la frappe :
+   *  « fact » trouve déjà les factures. */
+  _candidats(token, prefixe) {
+    if (!prefixe) return this.postings.get(token) || null;
+    const fusion = new Map();
+    for (const [t, p] of this.postings) {
+      if (!t.startsWith(token)) continue;
+      for (const [id, poids] of p) fusion.set(id, (fusion.get(id) || 0) + poids);
+    }
+    return fusion.size ? fusion : null;
+  },
+
+  /** Tous les termes doivent être présents (équivalent de searchMode=all).
+   *  Le mode « any » ramènerait toute la base dès qu'on tape « facture ». */
+  chercher(requete) {
+    const termes = tokeniser(requete);
+    if (!termes.length) return null;
+
+    let resultat = null;
+    termes.forEach((terme, i) => {
+      const dernier = i === termes.length - 1;
+      const p = this._candidats(terme, dernier);
+      if (!p) { resultat = new Map(); return; }
+      if (resultat === null) {
+        resultat = new Map(p);
+      } else {
+        const inter = new Map();
+        for (const [id, s] of resultat) if (p.has(id)) inter.set(id, s + p.get(id));
+        resultat = inter;
+      }
+    });
+    if (!resultat) return new Map();
+
+    // idf : un terme rare pèse plus qu'un terme présent partout
+    for (const terme of termes) {
+      const p = this.postings.get(terme);
+      const df = p ? p.size : 1;
+      const idf = Math.log(1 + this.nbDocs / df);
+      for (const [id, s] of resultat) if (p && p.has(id)) resultat.set(id, s * (0.5 + idf));
+    }
+    return resultat;
+  }
+};
+
+
+/* ════════════════════════════════════════════════════════════════════════
+   3. Extraction de texte — pdf.js, puis Tesseract si la page est muette
+   ════════════════════════════════════════════════════════════════════════ */
+
+if (window.pdfjsLib) {
+  pdfjsLib.GlobalWorkerOptions.workerSrc =
+    "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+}
+
+const Extraction = {
+  ocrWorker: null,
+
+  async texteDePdf(bytes) {
+    const pdf = await pdfjsLib.getDocument({ data: bytes.slice(0) }).promise;
+    let texte = "";
+    const max = Math.min(pdf.numPages, 300);
+    for (let i = 1; i <= max; i++) {
+      const page = await pdf.getPage(i);
+      const contenu = await page.getTextContent();
+      texte += contenu.items.map(it => it.str).join(" ") + "\n";
+    }
+    return { texte: texte.trim(), pages: pdf.numPages, ocr: false };
+  },
+
+  async _worker(surProgres) {
+    if (this.ocrWorker) return this.ocrWorker;
+    this.ocrWorker = await Tesseract.createWorker("fra", 1, {
+      logger: m => { if (m.status === "recognizing text" && surProgres) surProgres(m.progress); }
+    });
+    return this.ocrWorker;
+  },
+
+  /** OCR page par page. Lent — quelques secondes par page — mais gratuit :
+   *  on échange du temps machine contre l'abonnement qu'on ne paie pas. */
+  async ocrDePdf(bytes, maxPages = 12, surProgres = null) {
+    const worker = await this._worker(surProgres);
+    const pdf = await pdfjsLib.getDocument({ data: bytes.slice(0) }).promise;
+    const n = Math.min(pdf.numPages, maxPages);
+    let texte = "";
+    for (let i = 1; i <= n; i++) {
+      const page = await pdf.getPage(i);
+      const viewport = page.getViewport({ scale: 2 });
+      const canvas = document.createElement("canvas");
+      canvas.width = viewport.width; canvas.height = viewport.height;
+      await page.render({ canvasContext: canvas.getContext("2d"), viewport }).promise;
+      const { data } = await worker.recognize(canvas);
+      texte += data.text + "\n";
+      canvas.width = canvas.height = 0;
+    }
+    return { texte: texte.trim(), pages: pdf.numPages, ocr: true };
+  },
+
+  async ocrDImage(blob, surProgres = null) {
+    const worker = await this._worker(surProgres);
+    const { data } = await worker.recognize(blob);
+    return { texte: (data.text || "").trim(), pages: 1, ocr: true };
+  },
+
+  /** Chaîne complète pour un fichier. `avecOcr` conditionne le repli coûteux. */
+  async traiter(nom, bytes, avecOcr, surProgres) {
+    const ext = extensionDe(nom);
+    try {
+      if (ext === "pdf") {
+        const r = await this.texteDePdf(bytes);
+        // Peu de caractères pour beaucoup de pages : la couche texte est
+        // absente, c'est un scan. Seul l'OCR peut le rendre trouvable.
+        const muet = r.texte.replace(/\s/g, "").length < r.pages * 60;
+        if (muet && avecOcr) return await this.ocrDePdf(bytes, 12, surProgres);
+        return r;
+      }
+      if (["png", "jpg", "jpeg", "tiff", "bmp", "webp"].includes(ext)) {
+        if (!avecOcr) return { texte: "", pages: 1, ocr: false };
+        return await this.ocrDImage(new Blob([bytes]), surProgres);
+      }
+      if (["txt", "csv", "xml", "json", "md", "eml"].includes(ext)) {
+        return { texte: new TextDecoder("utf-8", { fatal: false }).decode(bytes).slice(0, 400000), pages: 1, ocr: false };
+      }
+      return { texte: "", pages: 0, ocr: false };
+    } catch (e) {
+      console.warn("Extraction impossible", nom, e);
+      return { texte: "", pages: 0, ocr: false, erreur: e.message };
+    }
+  },
+
+  async fermer() { if (this.ocrWorker) { await this.ocrWorker.terminate(); this.ocrWorker = null; } }
+};
+
+
+/* ════════════════════════════════════════════════════════════════════════
+   4. Microsoft Graph — lecture d'Outlook, écriture dans OneDrive
+   ════════════════════════════════════════════════════════════════════════ */
+
+const Graph = {
+  pca: null, compte: null,
+  scopes: ["User.Read", "Mail.Read", "Files.ReadWrite"],
+
+  async init(clientId, tenantId) {
+    if (!clientId) return false;
+    this.pca = new msal.PublicClientApplication({
+      auth: {
+        clientId,
+        authority: "https://login.microsoftonline.com/" + (tenantId || "common"),
+        redirectUri: location.origin + location.pathname
+      },
+      cache: { cacheLocation: "localStorage", storeAuthStateInCookie: false }
+    });
+    await this.pca.initialize();
+    await this.pca.handleRedirectPromise();
+    const comptes = this.pca.getAllAccounts();
+    if (comptes.length) this.compte = comptes[0];
+    return true;
+  },
+
+  async connecter() {
+    if (!this.pca) throw new Error("Configuration incomplète : renseignez l'ID d'application.");
+    const r = await this.pca.loginPopup({ scopes: this.scopes, prompt: "select_account" });
+    this.compte = r.account;
+    return this.compte;
+  },
+
+  async deconnecter() {
+    if (!this.pca || !this.compte) return;
+    await this.pca.logoutPopup({ account: this.compte });
+    this.compte = null;
+  },
+
+  async jeton() {
+    if (!this.pca) throw new Error("Non configuré.");
+    if (!this.compte) await this.connecter();
+    try {
+      const r = await this.pca.acquireTokenSilent({ scopes: this.scopes, account: this.compte });
+      return r.accessToken;
+    } catch (e) {
+      // Consentement révoqué, session expirée : on repasse par la fenêtre.
+      const r = await this.pca.acquireTokenPopup({ scopes: this.scopes });
+      this.compte = r.account;
+      return r.accessToken;
+    }
+  },
+
+  async appel(chemin, options = {}) {
+    const jeton = await this.jeton();
+    const url = chemin.startsWith("http") ? chemin : "https://graph.microsoft.com/v1.0" + chemin;
+    const rep = await fetch(url, {
+      ...options,
+      headers: { Authorization: "Bearer " + jeton, ...(options.headers || {}) }
+    });
+
+    // Graph limite à ~10 000 requêtes / 10 min / boîte. On respecte
+    // Retry-After plutôt que d'échouer.
+    if (rep.status === 429 || rep.status === 503) {
+      const attente = parseInt(rep.headers.get("Retry-After") || "5", 10);
+      await new Promise(r => setTimeout(r, attente * 1000));
+      return this.appel(chemin, options);
+    }
+    if (!rep.ok) {
+      let detail = "";
+      try { detail = (await rep.json())?.error?.message || ""; } catch {}
+      throw new Error(`Graph ${rep.status} — ${detail || rep.statusText}`);
+    }
+    if (rep.status === 204) return null;
+    const type = rep.headers.get("content-type") || "";
+    return type.includes("json") ? rep.json() : rep.arrayBuffer();
+  },
+
+  async moi() { return this.appel("/me"); },
+
+  async dossiers() {
+    const r = await this.appel("/me/mailFolders?$top=100&$select=id,displayName,totalItemCount");
+    return r.value || [];
+  },
+
+  /** Pagination réelle via @odata.nextLink : c'est ce qui permet d'avaler
+   *  plusieurs années de boîte, là où un connecteur sans pagination plafonne. */
+  async *messages({ dossier = "inbox", du, au, avecPJ = true }) {
+    const filtres = [];
+    if (du) filtres.push(`receivedDateTime ge ${new Date(du).toISOString()}`);
+    if (au) { const f = new Date(au); f.setHours(23, 59, 59); filtres.push(`receivedDateTime le ${f.toISOString()}`); }
+    if (avecPJ) filtres.push("hasAttachments eq true");
+
+    const champs = "id,internetMessageId,subject,from,toRecipients,receivedDateTime,hasAttachments,bodyPreview,webLink";
+    let url = `/me/mailFolders/${encodeURIComponent(dossier)}/messages`
+            + `?$select=${champs}&$top=50&$orderby=receivedDateTime desc`
+            + (filtres.length ? `&$filter=${encodeURIComponent(filtres.join(" and "))}` : "");
+
+    while (url) {
+      const page = await this.appel(url);
+      for (const m of page.value || []) yield m;
+      url = page["@odata.nextLink"] || null;
+    }
+  },
+
+  async piecesJointes(messageId) {
+    const r = await this.appel(`/me/messages/${messageId}/attachments`);
+    return (r.value || []).filter(a =>
+      a["@odata.type"] === "#microsoft.graph.fileAttachment" && !a.isInline);
+  },
+
+  async contenuPieceJointe(messageId, attachmentId) {
+    return this.appel(`/me/messages/${messageId}/attachments/${attachmentId}/$value`);
+  },
+
+  /** Archivage OneDrive : envoi simple sous 4 Mo, session de téléversement
+   *  au-delà — la limite de l'envoi simple est une contrainte de Graph. */
+  async deposerDansOneDrive(chemin, bytes) {
+    const encode = chemin.split("/").map(encodeURIComponent).join("/");
+    if (bytes.byteLength < 4 * 1024 * 1024) {
+      return this.appel(`/me/drive/root:/${encode}:/content`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/octet-stream" },
+        body: bytes
+      });
+    }
+    const session = await this.appel(`/me/drive/root:/${encode}:/createUploadSession`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ item: { "@microsoft.graph.conflictBehavior": "replace" } })
+    });
+    const taille = bytes.byteLength;
+    const morceau = 5 * 320 * 1024;          // multiple de 320 Kio exigé par Graph
+    let debut = 0, dernier = null;
+    while (debut < taille) {
+      const fin = Math.min(debut + morceau, taille);
+      const rep = await fetch(session.uploadUrl, {
+        method: "PUT",
+        headers: { "Content-Range": `bytes ${debut}-${fin - 1}/${taille}` },
+        body: bytes.slice(debut, fin)
+      });
+      if (!rep.ok) throw new Error("Téléversement OneDrive interrompu : " + rep.status);
+      dernier = rep.status === 201 || rep.status === 200 ? await rep.json() : null;
+      debut = fin;
+    }
+    return dernier;
+  }
+};
+
+
+/* ════════════════════════════════════════════════════════════════════════
+   5. Classement — client et type de document
+   ════════════════════════════════════════════════════════════════════════ */
+
+const Classement = {
+  clients: [], regles: [],
+
+  async charger() {
+    this.clients = await DB.tout("clients");
+    this.regles  = (await DB.tout("regles")).sort((a, b) => (a.priorite || 999) - (b.priorite || 999));
+  },
+
+  /** Adresse exacte, puis domaine, puis libellé dans l'objet.
+   *  L'ordre n'est pas indifférent : un domaine générique sert plusieurs clients,
+   *  l'adresse exacte doit donc toujours l'emporter. */
+  resoudreClient(email, objet) {
+    const e = normaliser(email);
+    const domaine = e.includes("@") ? e.split("@").pop() : "";
+    const lignes = v => String(v || "").split(/\r?\n/).map(x => normaliser(x.trim())).filter(Boolean);
+
+    for (const c of this.clients) if (lignes(c.emails).includes(e)) return c.nom;
+    if (domaine) for (const c of this.clients) if (lignes(c.domaines).includes(domaine)) return c.nom;
+    const o = normaliser(objet);
+    for (const c of this.clients) if (c.nom && o.includes(normaliser(c.nom))) return c.nom;
+    return NON_CLASSE;
+  },
+
+  resoudreType({ objet, expediteur, nomFichier, texte }) {
+    for (const r of this.regles) {
+      if (r.actif === false) continue;
+      const cible = normaliser(
+        r.champ === "Objet" ? objet :
+        r.champ === "Expéditeur" ? expediteur :
+        r.champ === "Nom de fichier" ? nomFichier :
+        r.champ === "Texte extrait" ? texte : "");
+      if (!cible) continue;
+      const motifs = String(r.motifs || "").split(/\r?\n/).map(m => normaliser(m.trim())).filter(Boolean);
+      if (motifs.some(m => cible.includes(m))) return r.type;
+    }
+    return "Non déterminé";
+  },
+
+  /** Extraction opportuniste d'un numéro de facture depuis le texte.
+   *  Renseigné à titre d'aide à la recherche, jamais présenté comme une donnée
+   *  comptable. */
+  numeroFacture(texte) {
+    if (!texte) return "";
+    const m = texte.match(/(?:facture|invoice|n[°o]\s*(?:de\s*)?facture)\s*[:#nN°o]*\s*([A-Z0-9][A-Z0-9\/\-_.]{3,24})/i);
+    return m ? m[1].replace(/[.,;:]$/, "") : "";
+  }
+};
+
+
+/* ════════════════════════════════════════════════════════════════════════
+   6. État de l'application
+   ════════════════════════════════════════════════════════════════════════ */
+
+const Etat = {
+  requete: "",
+  filtres: { annee: null, client: null, type: null, ext: null, du: null, au: null, scannes: false },
+  page: 0, parPage: 25,
+  resultats: [], total: 0,
+  selection: null,
+  importEnCours: false, arretDemande: false,
+  pdfCourant: null, pageApercu: 1,
+  demo: false
+};
+
+
+/* ════════════════════════════════════════════════════════════════════════
+   7. Recherche et rendu
+   ════════════════════════════════════════════════════════════════════════ */
+
+function documentsFiltres() {
+  const f = Etat.filtres;
+  let base;
+
+  if (Etat.requete.trim().length >= 2) {
+    const scores = Index.chercher(Etat.requete);
+    base = [];
+    for (const [id, score] of scores) {
+      const d = Index.docs.get(id);
+      if (d) base.push({ doc: d, score });
+    }
+  } else {
+    base = Array.from(Index.docs.values()).map(d => ({ doc: d, score: 0 }));
+  }
+
+  const gardes = base.filter(({ doc: d }) => {
+    if (f.annee  && d.annee !== f.annee) return false;
+    if (f.client && d.client !== f.client) return false;
+    if (f.type   && d.type !== f.type) return false;
+    if (f.ext    && d.ext !== f.ext) return false;
+    if (f.scannes && !d.ocr) return false;
+    if (f.du && d.recu < f.du) return false;
+    if (f.au && d.recu > f.au + "T23:59:59.999Z") return false;
+    return true;
+  });
+
+  // À pertinence égale, le document récent passe devant : c'est le
+  // comportement attendu dans un cabinet.
+  gardes.sort((a, b) =>
+    (b.score - a.score) || (new Date(b.doc.recu) - new Date(a.doc.recu)));
+
+  return gardes;
+}
+
+function extraitSurligne(doc, requete) {
+  const termes = tokeniser(requete);
+  const texte = doc.texte || doc.objet || "";
+  if (!texte) return "";
+
+  const norme = normaliser(texte);
+  let pos = -1;
+  for (const t of termes) { const p = norme.indexOf(t); if (p >= 0 && (pos < 0 || p < pos)) pos = p; }
+  if (pos < 0) pos = 0;
+
+  const debut = Math.max(0, pos - 90);
+  let fragment = texte.slice(debut, debut + 240).replace(/\s+/g, " ").trim();
+  if (debut > 0) fragment = "…" + fragment;
+  if (debut + 240 < texte.length) fragment += "…";
+
+  let html = echapper(fragment);
+  if (termes.length) {
+    // Surlignage insensible aux accents : on repère sur la forme normalisée
+    // puis on découpe la chaîne d'origine aux mêmes positions.
+    const normeFrag = normaliser(fragment);
+    const marques = [];
+    for (const t of termes) {
+      let i = 0;
+      while ((i = normeFrag.indexOf(t, i)) !== -1) { marques.push([i, i + t.length]); i += t.length; }
+    }
+    marques.sort((a, b) => a[0] - b[0]);
+    const fusion = [];
+    for (const m of marques) {
+      const d = fusion[fusion.length - 1];
+      if (d && m[0] <= d[1]) d[1] = Math.max(d[1], m[1]); else fusion.push([...m]);
+    }
+    let out = "", curseur = 0;
+    for (const [a, b] of fusion) {
+      out += echapper(fragment.slice(curseur, a)) + "<mark>" + echapper(fragment.slice(a, b)) + "</mark>";
+      curseur = b;
+    }
+    out += echapper(fragment.slice(curseur));
+    html = out;
+  }
+  return html;
+}
+
+function rendreFacettes(ensemble) {
+  const compter = champ => {
+    const m = new Map();
+    for (const { doc } of ensemble) {
+      const v = doc[champ];
+      if (v === undefined || v === null || v === "") continue;
+      m.set(v, (m.get(v) || 0) + 1);
+    }
+    return Array.from(m.entries()).sort((a, b) => b[1] - a[1]);
+  };
+
+  const peindre = (cible, champ, valeurs, limite = 12) => {
+    const actif = Etat.filtres[champ];
+    $(cible).innerHTML = valeurs.slice(0, limite).map(([v, n]) => `
+      <button class="facette" data-facette="${champ}" data-valeur="${echapper(v)}"
+              aria-pressed="${actif === v}">
+        <span class="v">${echapper(v)}</span><span class="n">${n}</span>
+      </button>`).join("") || `<div style="font-size:12px;color:var(--encre3);padding:2px 7px">—</div>`;
+  };
+
+  peindre("#facettesAnnee",  "annee",  compter("annee"), 8);
+  peindre("#facettesClient", "client", compter("client"), 12);
+  peindre("#facettesType",   "type",   compter("type"), 12);
+  peindre("#facettesExt",    "ext",    compter("ext"), 8);
+}
+
+function rendreResultats() {
+  const t0 = performance.now();
+  const ensemble = documentsFiltres();
+  Etat.total = ensemble.length;
+
+  const debut = Etat.page * Etat.parPage;
+  Etat.resultats = ensemble.slice(debut, debut + Etat.parPage).map(x => x.doc);
+
+  rendreFacettes(ensemble);
+
+  const liste = $("#listeResultats");
+  if (!Index.nbDocs) {
+    liste.innerHTML = `<div class="etat-vide"><b>Base vide</b>
+      Commencez par l'onglet « Import Outlook »,<br>ou essayez les données de démonstration
+      depuis les Réglages.</div>`;
+  } else if (!Etat.resultats.length) {
+    liste.innerHTML = `<div class="etat-vide"><b>Aucun résultat</b>
+      Essayez moins de mots, ou retirez un filtre.</div>`;
+  } else {
+    liste.innerHTML = Etat.resultats.map(d => `
+      <button class="resultat" data-id="${echapper(d.id)}"
+              aria-current="${Etat.selection?.id === d.id}">
+        <div class="t">${echapper(d.nom)}</div>
+        <div class="x">${extraitSurligne(d, Etat.requete)}</div>
+        <div class="m">${echapper(d.client)} · ${echapper(d.type)} · ${formaterDate(d.recu)}${
+          d.ocr ? " · OCR" : ""}</div>
+      </button>`).join("");
+  }
+
+  const duree = Math.round(performance.now() - t0);
+  $("#compteResultats").textContent = Index.nbDocs
+    ? `${Etat.total} résultat${Etat.total > 1 ? "s" : ""} · ${duree} ms` : "";
+
+  const pag = $("#pagination");
+  pag.hidden = Etat.total <= Etat.parPage;
+  $("#btnPrec").disabled = Etat.page === 0;
+  $("#btnSuiv").disabled = debut + Etat.parPage >= Etat.total;
+  $("#libellePagination").textContent =
+    `${debut + 1}–${Math.min(debut + Etat.parPage, Etat.total)} sur ${Etat.total}`;
+
+  if (!Etat.selection && Etat.resultats.length) selectionner(Etat.resultats[0].id, false);
+}
+
+function selectionner(id, defiler = true) {
+  const doc = Index.docs.get(id);
+  if (!doc) return;
+  Etat.selection = doc;
+  $$("#listeResultats .resultat").forEach(b =>
+    b.setAttribute("aria-current", String(b.dataset.id === id)));
+  rendreDetail(doc);
+  if (defiler) {
+    const el = $(`#listeResultats .resultat[data-id="${CSS.escape(id)}"]`);
+    el?.scrollIntoView({ block: "nearest" });
+  }
+}
+
+function rendreDetail(d) {
+  const lignes = [
+    ["Expéditeur", d.expediteurNom ? `${echapper(d.expediteurNom)} &lt;${echapper(d.expediteur)}&gt;` : echapper(d.expediteur)],
+    ["Reçu le", echapper(formaterDateHeure(d.recu))],
+    ["Objet du mail", echapper(d.objet)],
+    ["Client", echapper(d.client)],
+    ["Type de document", echapper(d.type)],
+    ["N° de facture", echapper(d.numeroFacture)],
+    ["Fichier", echapper(d.nom)],
+    ["Taille", d.taille ? formaterOctets(d.taille) : ""],
+    ["Pages", d.pages || ""],
+    ["Texte extrait", d.texte ? `${d.texte.length.toLocaleString("fr-FR")} caractères${d.ocr ? " (OCR)" : ""}` :
+       `<span style="color:var(--ambre)">aucun — document non trouvable par son contenu</span>`],
+    ["Archivé dans OneDrive", d.oneDriveUrl ? `<a href="${echapper(d.oneDriveUrl)}" target="_blank" rel="noopener">ouvrir le fichier</a>` : ""],
+    ["Message d'origine", d.webLink ? `<a href="${echapper(d.webLink)}" target="_blank" rel="noopener">ouvrir dans Outlook</a>` : ""]
+  ].filter(([, v]) => v !== "" && v !== null && v !== undefined);
+
+  $("#colDetail").innerHTML = `
+    <div class="titre-col">Détail</div>
+    <div class="apercu" id="zoneApercu">
+      <div class="placeholder">${d.ext === "pdf"
+        ? "Cliquez sur « Afficher l'aperçu »<br>le document est récupéré depuis Outlook"
+        : "Aperçu disponible pour les PDF uniquement"}</div>
+    </div>
+    <div class="apercu-nav" id="navApercu" hidden>
+      <button class="btn mini" id="btnPagePrec">←</button>
+      <span id="libellePage"></span>
+      <button class="btn mini" id="btnPageSuiv">→</button>
+    </div>
+    <div class="actions">
+      ${d.ext === "pdf" && !Etat.demo ? `<button class="btn primaire" id="btnApercu">Afficher l'aperçu</button>` : ""}
+      ${d.webLink ? `<button class="btn" id="btnOuvrirMail">Ouvrir le mail</button>` : ""}
+      ${!Etat.demo ? `<button class="btn" id="btnTelecharger">Télécharger</button>` : ""}
+      <button class="btn" id="btnReclasser">Reclasser</button>
+    </div>
+    <div id="zoneReclassement" hidden>
+      <div class="ligne">
+        <label class="champ"><span>Client</span><select id="reclassClient"></select></label>
+        <label class="champ"><span>Type</span><select id="reclassType"></select></label>
+      </div>
+      <div class="actions"><button class="btn primaire mini" id="btnValiderReclassement">Enregistrer</button></div>
+    </div>
+    <dl class="meta">
+      ${lignes.map(([k, v]) => `<div><dt>${echapper(k)}</dt><dd>${v}</dd></div>`).join("")}
+    </dl>`;
+
+  $("#btnApercu")?.addEventListener("click", () => afficherApercu(d));
+  $("#btnOuvrirMail")?.addEventListener("click", () => window.open(d.webLink, "_blank", "noopener"));
+  $("#btnTelecharger")?.addEventListener("click", () => telecharger(d));
+  $("#btnReclasser")?.addEventListener("click", () => ouvrirReclassement(d));
+}
+
+async function octetsDuDocument(d) {
+  const local = await DB.lire("fichiers", d.id);
+  if (local?.bytes) return local.bytes;
+  if (!d.messageId || !d.attachmentId) throw new Error("Fichier indisponible : pièce jointe introuvable.");
+  const bytes = await Graph.contenuPieceJointe(d.messageId, d.attachmentId);
+  return bytes;
+}
+
+async function afficherApercu(d) {
+  const zone = $("#zoneApercu");
+  zone.innerHTML = `<div class="placeholder"><span class="spinner"></span><br>Récupération du document…</div>`;
+  try {
+    const bytes = await octetsDuDocument(d);
+    Etat.pdfCourant = await pdfjsLib.getDocument({ data: bytes.slice(0) }).promise;
+    Etat.pageApercu = 1;
+    await dessinerPageApercu();
+    $("#navApercu").hidden = Etat.pdfCourant.numPages <= 1;
+    $("#btnPagePrec")?.addEventListener("click", () => { if (Etat.pageApercu > 1) { Etat.pageApercu--; dessinerPageApercu(); } });
+    $("#btnPageSuiv")?.addEventListener("click", () => { if (Etat.pageApercu < Etat.pdfCourant.numPages) { Etat.pageApercu++; dessinerPageApercu(); } });
+  } catch (e) {
+    zone.innerHTML = `<div class="placeholder" style="color:var(--tampon)">Aperçu indisponible<br>${echapper(e.message)}</div>`;
+  }
+}
+
+async function dessinerPageApercu() {
+  const page = await Etat.pdfCourant.getPage(Etat.pageApercu);
+  const zone = $("#zoneApercu");
+  const largeur = Math.max(280, zone.clientWidth - 24);
+  const base = page.getViewport({ scale: 1 });
+  const viewport = page.getViewport({ scale: largeur / base.width });
+  const canvas = document.createElement("canvas");
+  canvas.width = viewport.width; canvas.height = viewport.height;
+  await page.render({ canvasContext: canvas.getContext("2d"), viewport }).promise;
+  zone.innerHTML = ""; zone.appendChild(canvas);
+  $("#libellePage").textContent = `page ${Etat.pageApercu} / ${Etat.pdfCourant.numPages}`;
+}
+
+async function telecharger(d) {
+  try {
+    const bytes = await octetsDuDocument(d);
+    const url = URL.createObjectURL(new Blob([bytes]));
+    const a = document.createElement("a");
+    a.href = url; a.download = d.nom; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  } catch (e) { toast(e.message, "err"); }
+}
+
+function ouvrirReclassement(d) {
+  const zone = $("#zoneReclassement");
+  zone.hidden = !zone.hidden;
+  if (zone.hidden) return;
+  remplirSelect($("#reclassClient"), [NON_CLASSE, ...Classement.clients.map(c => c.nom)], d.client);
+  remplirSelect($("#reclassType"), TYPES_DOCUMENT, d.type);
+  $("#btnValiderReclassement").addEventListener("click", async () => {
+    d.client = $("#reclassClient").value;
+    d.type   = $("#reclassType").value;
+    await DB.ecrire("documents", d);
+    // Réindexer immédiatement : sans cela l'écran affiche une valeur et
+    // l'index en connaît une autre, et la divergence est silencieuse.
+    Index.retirer(d.id); Index.ajouter(d);
+    toast("Reclassé et réindexé.", "ok");
+    rendreResultats(); rendreDetail(d); majBadgeAnomalies();
+  }, { once: true });
+}
+
+function remplirSelect(el, valeurs, selection) {
+  if (!el) return;
+  el.innerHTML = valeurs.map(v =>
+    `<option value="${echapper(v)}"${v === selection ? " selected" : ""}>${echapper(v)}</option>`).join("");
+}
+
+
+/* ════════════════════════════════════════════════════════════════════════
+   8. Import
+   ════════════════════════════════════════════════════════════════════════ */
+
+async function enregistrerDocument(doc, bytes, options) {
+  await DB.ecrire("documents", doc);
+  if (options.cacheLocal && bytes && bytes.byteLength < 3 * 1024 * 1024) {
+    try { await DB.ecrire("fichiers", { id: doc.id, bytes }); } catch {}
+  }
+  Index.ajouter(doc);
+}
+
+async function lancerImport() {
+  if (Etat.importEnCours) return;
+  if (Etat.demo) { toast("Mode démonstration : import désactivé.", "warn"); return; }
+
+  const options = {
+    du: $("#impDu").value,
+    au: $("#impAu").value,
+    dossier: $("#impDossier").value || "inbox",
+    expediteur: normaliser($("#impExpediteur").value.trim()),
+    extensions: $("#impExtensions").value.split(",").map(e => e.trim().toLowerCase()).filter(Boolean),
+    simulation: $("#impSimulation").checked,
+    ocr: $("#impOcr").checked,
+    archiver: $("#impArchiver").checked,
+    corps: $("#impCorps").checked,
+    cacheLocal: true
+  };
+  if (!options.du || !options.au) { toast("Choisissez une période.", "warn"); return; }
+
+  Etat.importEnCours = true; Etat.arretDemande = false;
+  $("#btnLancerImport").disabled = true;
+  $("#btnArreterImport").disabled = false;
+  $("#journalImport").innerHTML = ""; $("#journalImport").hidden = false;
+  $("#zoneProgres").hidden = false; $("#barreProgres").style.width = "0%";
+
+  const c = { mails: 0, vus: 0, importes: 0, doublons: 0, ignores: 0, erreurs: 0, ocr: 0 };
+  journaliser("#journalImport",
+    options.simulation ? "SIMULATION — aucune écriture ne sera faite." : "Import réel démarré.",
+    options.simulation ? "warn" : "ok");
+
+  const aEcrire = [];
+  try {
+    const existants = new Set((await DB.tout("documents")).map(d => d.id));
+
+    for await (const mail of Graph.messages({ dossier: options.dossier, du: options.du, au: options.au, avecPJ: !options.corps })) {
+      if (Etat.arretDemande) { journaliser("#journalImport", "Arrêt demandé.", "warn"); break; }
+      c.mails++;
+
+      const expediteur = normaliser(mail.from?.emailAddress?.address || "");
+      const expediteurNom = mail.from?.emailAddress?.name || "";
+      if (options.expediteur && !expediteur.includes(options.expediteur)) { c.ignores++; continue; }
+
+      const objet = mail.subject || "(sans objet)";
+      const recu = mail.receivedDateTime;
+      const client = Classement.resoudreClient(expediteur, objet);
+
+      if (c.mails % 10 === 0) {
+        $("#barreProgres").style.width = Math.min(95, c.mails / 3) + "%";
+        journaliser("#journalImport", `${c.mails} mails lus, ${c.importes} fichiers importés…`, "dim");
+        await new Promise(r => setTimeout(r, 0));   // laisse respirer l'interface
+      }
+
+      if (!mail.hasAttachments) continue;
+
+      let pjs = [];
+      try { pjs = await Graph.piecesJointes(mail.id); }
+      catch (e) { c.erreurs++; journaliser("#journalImport", `Pièces jointes illisibles — ${objet} : ${e.message}`, "err"); continue; }
+
+      for (const pj of pjs) {
+        if (Etat.arretDemande) break;
+        c.vus++;
+
+        const ext = extensionDe(pj.name || "");
+        if (!options.extensions.includes(ext)) { c.ignores++; continue; }
+        if ((pj.size || 0) < 1024) { c.ignores++; continue; }
+        if ((pj.size || 0) > 45 * 1024 * 1024) {
+          c.erreurs++;
+          journaliser("#journalImport", `Trop volumineux (${formaterOctets(pj.size)}) : ${pj.name}`, "err");
+          continue;
+        }
+
+        try {
+          const bytes = pj.contentBytes
+            ? Uint8Array.from(atob(pj.contentBytes), ch => ch.charCodeAt(0)).buffer
+            : await Graph.contenuPieceJointe(mail.id, pj.id);
+
+          const id = await sha256(bytes);
+          if (existants.has(id)) { c.doublons++; continue; }
+          existants.add(id);
+
+          if (options.simulation) { c.importes++; continue; }
+
+          const extrait = await Extraction.traiter(pj.name, bytes, options.ocr);
+          if (extrait.ocr) c.ocr++;
+
+          const type = Classement.resoudreType({
+            objet, expediteur, nomFichier: pj.name, texte: extrait.texte
+          });
+
+          const doc = {
+            id, nom: pj.name, ext, taille: pj.size || bytes.byteLength,
+            client, type, annee: new Date(recu).getFullYear(),
+            expediteur, expediteurNom, objet, recu,
+            messageId: mail.id, internetMessageId: mail.internetMessageId,
+            attachmentId: pj.id, webLink: mail.webLink,
+            texte: extrait.texte, pages: extrait.pages, ocr: extrait.ocr,
+            numeroFacture: Classement.numeroFacture(extrait.texte),
+            source: "Import Outlook", capture: new Date().toISOString()
+          };
+
+          if (options.archiver) {
+            try {
+              const chemin = `DocFlow/${doc.annee}/${nomSur(client, 60)}/${nomSur(type, 60)}/`
+                           + nomSur(`${recu.slice(0, 10)}_${pj.name}`);
+              const item = await Graph.deposerDansOneDrive(chemin, bytes);
+              if (item?.webUrl) doc.oneDriveUrl = item.webUrl;
+            } catch (e) {
+              journaliser("#journalImport", `OneDrive : ${e.message} — le document reste indexé.`, "warn");
+            }
+          }
+
+          aEcrire.push(doc);
+          await enregistrerDocument(doc, bytes, options);
+          c.importes++;
+          journaliser("#journalImport",
+            `${pj.name} → ${doc.annee}/${client}/${type}${extrait.ocr ? " (OCR)" : ""}`, "ok");
+
+        } catch (e) {
+          c.erreurs++;
+          journaliser("#journalImport", `${pj.name} : ${e.message}`, "err");
+        }
+      }
+    }
+
+    if (!options.simulation) await DB.param("derniereSync", new Date().toISOString());
+
+  } catch (e) {
+    journaliser("#journalImport", "Interruption : " + e.message, "err");
+    toast(e.message, "err", 8000);
+  } finally {
+    Etat.importEnCours = false;
+    $("#btnLancerImport").disabled = false;
+    $("#btnArreterImport").disabled = true;
+    $("#barreProgres").style.width = "100%";
+
+    journaliser("#journalImport",
+      `Terminé — ${c.mails} mails, ${c.vus} pièces jointes vues, ${c.importes} importées, `
+      + `${c.doublons} doublons, ${c.ignores} écartées, ${c.ocr} océrisées, ${c.erreurs} erreurs.`,
+      c.erreurs ? "warn" : "ok");
+
+    toast(options.simulation
+      ? `Simulation : ${c.importes} fichier(s) seraient importés.`
+      : `${c.importes} document(s) importés.`, c.erreurs ? "warn" : "ok", 7000);
+
+    rendreResultats(); majBadgeAnomalies(); rendreStats();
+  }
+}
+
+async function synchroniserRapide() {
+  if (Etat.demo) { toast("Mode démonstration.", "warn"); return; }
+  const derniere = await DB.param("derniereSync");
+  const du = derniere ? derniere.slice(0, 10) : new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10);
+  basculerVue("import");
+  $("#impDu").value = du;
+  $("#impAu").value = new Date().toISOString().slice(0, 10);
+  $("#impSimulation").checked = false;
+  toast(`Prêt à synchroniser depuis le ${formaterDate(du)}. Vérifiez les options puis lancez.`, "", 6000);
+}
+
+async function deposerFichiers(fichiers) {
+  const client = $("#depotClient").value || NON_CLASSE;
+  const type   = $("#depotType").value || "Non déterminé";
+  $("#journalDepot").innerHTML = ""; $("#journalDepot").hidden = false;
+
+  for (const f of fichiers) {
+    try {
+      const bytes = await f.arrayBuffer();
+      const id = await sha256(bytes);
+      if (Index.docs.has(id)) { journaliser("#journalDepot", `Doublon ignoré : ${f.name}`, "warn"); continue; }
+      const extrait = await Extraction.traiter(f.name, bytes, true);
+      const doc = {
+        id, nom: f.name, ext: extensionDe(f.name), taille: f.size,
+        client, type, annee: new Date(f.lastModified || Date.now()).getFullYear(),
+        expediteur: "", expediteurNom: "", objet: f.name,
+        recu: new Date(f.lastModified || Date.now()).toISOString(),
+        texte: extrait.texte, pages: extrait.pages, ocr: extrait.ocr,
+        numeroFacture: Classement.numeroFacture(extrait.texte),
+        source: "Dépôt manuel", capture: new Date().toISOString()
+      };
+      await enregistrerDocument(doc, bytes, { cacheLocal: true });
+      journaliser("#journalDepot", `${f.name} → ${client}/${type}${extrait.ocr ? " (OCR)" : ""}`, "ok");
+    } catch (e) {
+      journaliser("#journalDepot", `${f.name} : ${e.message}`, "err");
+    }
+  }
+  rendreResultats(); rendreStats(); majBadgeAnomalies();
+  toast("Dépôt terminé.", "ok");
+}
+
+
+/* ════════════════════════════════════════════════════════════════════════
+   9. Référentiels
+   ════════════════════════════════════════════════════════════════════════ */
+
+function rendreClients() {
+  const t = $("#tableClients");
+  t.innerHTML = `
+    <thead><tr><th>Nom</th><th>Adresses exactes</th><th>Domaines</th><th class="num">Docs</th><th></th></tr></thead>
+    <tbody>${Classement.clients.map(c => {
+      const n = Array.from(Index.docs.values()).filter(d => d.client === c.nom).length;
+      return `<tr data-id="${c.id}">
+        <td><input type="text" data-champ="nom" value="${echapper(c.nom)}"></td>
+        <td><textarea data-champ="emails" rows="2" placeholder="compta@client.fr">${echapper(c.emails || "")}</textarea></td>
+        <td><textarea data-champ="domaines" rows="2" placeholder="client.fr">${echapper(c.domaines || "")}</textarea></td>
+        <td class="num">${n}</td>
+        <td><button class="btn mini" data-action="suppr-client">Supprimer</button></td>
+      </tr>`;
+    }).join("") || `<tr><td colspan="5" style="color:var(--encre3)">Aucun client. Sans référentiel, tout arrive dans « ${NON_CLASSE} ».</td></tr>`}</tbody>`;
+}
+
+function rendreRegles() {
+  const t = $("#tableRegles");
+  t.innerHTML = `
+    <thead><tr><th class="num">Prio.</th><th>Champ</th><th>Motifs (un par ligne)</th><th>Type attribué</th><th></th></tr></thead>
+    <tbody>${Classement.regles.map(r => `
+      <tr data-id="${r.id}">
+        <td class="num"><input type="number" data-champ="priorite" value="${r.priorite || 100}" style="width:60px"></td>
+        <td><select data-champ="champ">${["Objet", "Expéditeur", "Nom de fichier", "Texte extrait"]
+              .map(c => `<option${c === r.champ ? " selected" : ""}>${c}</option>`).join("")}</select></td>
+        <td><textarea data-champ="motifs" rows="2">${echapper(r.motifs || "")}</textarea></td>
+        <td><select data-champ="type">${TYPES_DOCUMENT
+              .map(c => `<option${c === r.type ? " selected" : ""}>${echapper(c)}</option>`).join("")}</select></td>
+        <td><button class="btn mini" data-action="suppr-regle">Supprimer</button></td>
+      </tr>`).join("")}</tbody>`;
+}
+
+async function sauverReferentiels() {
+  for (const tr of $$("#tableClients tbody tr[data-id]")) {
+    const id = Number(tr.dataset.id);
+    const c = Classement.clients.find(x => x.id === id);
+    if (!c) continue;
+    $$("[data-champ]", tr).forEach(el => c[el.dataset.champ] = el.value);
+    await DB.ecrire("clients", c);
+  }
+  for (const tr of $$("#tableRegles tbody tr[data-id]")) {
+    const id = Number(tr.dataset.id);
+    const r = Classement.regles.find(x => x.id === id);
+    if (!r) continue;
+    $$("[data-champ]", tr).forEach(el =>
+      r[el.dataset.champ] = el.dataset.champ === "priorite" ? Number(el.value) : el.value);
+    await DB.ecrire("regles", r);
+  }
+  await Classement.charger();
+}
+
+function rendreAnomalies() {
+  const docs = Array.from(Index.docs.values()).filter(d => d.client === NON_CLASSE);
+  const parExpediteur = new Map();
+  for (const d of docs) {
+    const k = d.expediteur || "(sans expéditeur)";
+    if (!parExpediteur.has(k)) parExpediteur.set(k, { nom: d.expediteurNom, docs: [] });
+    parExpediteur.get(k).docs.push(d);
+  }
+  const lignes = Array.from(parExpediteur.entries()).sort((a, b) => b[1].docs.length - a[1].docs.length);
+
+  $("#tableAnomalies").innerHTML = `
+    <thead><tr><th>Expéditeur</th><th class="num">Documents</th><th>Rattacher à</th><th></th></tr></thead>
+    <tbody>${lignes.map(([email, info]) => `
+      <tr data-email="${echapper(email)}">
+        <td><b>${echapper(info.nom || email)}</b><br><span style="color:var(--encre3);font-size:11.5px">${echapper(email)}</span></td>
+        <td class="num">${info.docs.length}</td>
+        <td><select data-champ="client">${
+          Classement.clients.map(c => `<option>${echapper(c.nom)}</option>`).join("")
+          || `<option value="">— créez d'abord un client —</option>`}</select></td>
+        <td><button class="btn mini" data-action="rattacher">Rattacher et mémoriser</button></td>
+      </tr>`).join("") || `<tr><td colspan="4" style="color:var(--vert)">Tout est rattaché.</td></tr>`}</tbody>`;
+}
+
+async function rattacherExpediteur(email, nomClient) {
+  const c = Classement.clients.find(x => x.nom === nomClient);
+  if (!c) { toast("Créez d'abord ce client.", "warn"); return; }
+
+  // Mémoriser l'adresse dans le référentiel : sans cela, les mails du mois
+  // prochain repartiraient dans « non classé ».
+  const emails = String(c.emails || "").split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+  if (!emails.map(normaliser).includes(normaliser(email))) emails.push(email);
+  c.emails = emails.join("\n");
+  await DB.ecrire("clients", c);
+
+  const aMaj = Array.from(Index.docs.values()).filter(d => d.expediteur === email && d.client === NON_CLASSE);
+  for (const d of aMaj) {
+    d.client = nomClient;
+    await DB.ecrire("documents", d);
+    Index.retirer(d.id); Index.ajouter(d);
+  }
+  await Classement.charger();
+  toast(`${aMaj.length} document(s) rattachés à ${nomClient}. L'adresse est mémorisée.`, "ok", 6000);
+  rendreAnomalies(); rendreClients(); rendreResultats(); majBadgeAnomalies();
+}
+
+function majBadgeAnomalies() {
+  const n = Array.from(Index.docs.values()).filter(d => d.client === NON_CLASSE).length;
+  const b = $("#badgeAnomalies");
+  b.hidden = n === 0; b.textContent = n;
+}
+
+
+/* ════════════════════════════════════════════════════════════════════════
+   10. Réglages, sauvegarde, statistiques
+   ════════════════════════════════════════════════════════════════════════ */
+
+async function rendreStats() {
+  const docs = Array.from(Index.docs.values());
+  const octets = docs.reduce((s, d) => s + (d.taille || 0), 0);
+  const avecTexte = docs.filter(d => d.texte && d.texte.length > 40).length;
+  const ocr = docs.filter(d => d.ocr).length;
+
+  let quota = null;
+  try { quota = await navigator.storage?.estimate?.(); } catch {}
+
+  $("#statsGenerales").innerHTML = `
+    <div><dt>Documents</dt><dd>${docs.length.toLocaleString("fr-FR")}</dd></div>
+    <div><dt>Avec texte</dt><dd>${avecTexte.toLocaleString("fr-FR")}</dd></div>
+    <div><dt>Océrisés</dt><dd>${ocr.toLocaleString("fr-FR")}</dd></div>
+    <div><dt>Volume d'origine</dt><dd style="font-size:15px">${formaterOctets(octets)}</dd></div>
+    <div><dt>Termes indexés</dt><dd>${Index.postings.size.toLocaleString("fr-FR")}</dd></div>
+    <div><dt>Stockage local</dt><dd style="font-size:15px">${quota ? formaterOctets(quota.usage || 0) : "—"}</dd></div>`;
+
+  const persistant = await navigator.storage?.persisted?.().catch(() => false);
+  $("#notePersistance").innerHTML = persistant
+    ? `<b>Stockage protégé.</b> Le navigateur ne videra pas cette base pour récupérer de la place.`
+    : `<b>Stockage non protégé.</b> Le navigateur peut effacer cette base s'il manque d'espace disque.
+       Cliquez sur « Protéger le stockage local », et exportez régulièrement une sauvegarde.`;
+
+  const c = Graph.compte;
+  $("#infosCompte").innerHTML = c
+    ? `<div><dt>Connecté</dt><dd>${echapper(c.username || c.name || "")}</dd></div>
+       <div><dt>Dernière synchronisation</dt><dd>${formaterDateHeure(await DB.param("derniereSync"))}</dd></div>`
+    : `<div><dt>État</dt><dd>${Etat.demo ? "Mode démonstration" : "Non connecté"}</dd></div>`;
+}
+
+async function exporterBase() {
+  const donnees = {
+    version: 1, exporte: new Date().toISOString(),
+    documents: await DB.tout("documents"),
+    clients:   await DB.tout("clients"),
+    regles:    await DB.tout("regles")
+  };
+  const blob = new Blob([JSON.stringify(donnees)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `docflow-sauvegarde-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+  toast(`${donnees.documents.length} document(s) exportés.`, "ok");
+}
+
+async function importerBase(fichier) {
+  try {
+    const d = JSON.parse(await fichier.text());
+    if (!Array.isArray(d.documents)) throw new Error("Format non reconnu.");
+    await DB.ecrireLot("documents", d.documents);
+    if (d.clients?.length) await DB.ecrireLot("clients", d.clients);
+    if (d.regles?.length)  await DB.ecrireLot("regles", d.regles);
+    await Classement.charger();
+    Index.reconstruire(await DB.tout("documents"));
+    rendreTout();
+    toast(`${d.documents.length} document(s) restaurés.`, "ok");
+  } catch (e) { toast("Import impossible : " + e.message, "err", 7000); }
+}
+
+
+/* ════════════════════════════════════════════════════════════════════════
+   11. Données de démonstration
+   ════════════════════════════════════════════════════════════════════════ */
+
+const DEMO = [
+  { nom: "EDF-facture-mars-2026.pdf", client: "DUPONT SARL", type: "Facture fournisseur",
+    expediteur: "compta@edf.fr", expediteurNom: "EDF Entreprises",
+    objet: "Votre facture d'électricité de mars 2026", recu: "2026-03-14T09:12:00Z",
+    numeroFacture: "F2026-0142", taille: 184320, pages: 2, ocr: false,
+    texte: "FACTURE N° F2026-0142 du 14 mars 2026. EDF Entreprises. Client DUPONT SARL, 12 rue des Lilas, 75011 Paris. Consommation de la période du 01/03/2026 au 31/03/2026. Montant hors taxes 1070,42 euros. TVA 20% : 214,08 euros. Montant total TTC de 1284,50 euros au titre de la consommation de mars. Échéance de paiement le 14 avril 2026. Prélèvement automatique sur le compte se terminant par 4471." },
+
+  { nom: "releve-bnp-fevrier.pdf", client: "DUPONT SARL", type: "Relevé bancaire",
+    expediteur: "releves@bnpparibas.fr", expediteurNom: "BNP Paribas",
+    objet: "Votre relevé de compte de février", recu: "2026-03-02T07:30:00Z",
+    numeroFacture: "", taille: 96000, pages: 4, ocr: false,
+    texte: "RELEVÉ DE COMPTE février 2026. Compte courant professionnel. Solde au 01/02/2026 : 18 402,11 euros. Virement reçu MARTIN ET ASSOCIES 4 200,00. Prélèvement EDF ENTREPRISES 1 284,50. Achat carburant TOTAL 87,40. Cotisation URSSAF 2 940,00. Solde au 28/02/2026 : 18 290,21 euros." },
+
+  { nom: "scan-note-frais-restaurant.pdf", client: "MARTIN & Associés", type: "Note de frais",
+    expediteur: "j.martin@martin-associes.fr", expediteurNom: "Julien Martin",
+    objet: "Note de frais déplacement Lyon", recu: "2026-02-19T16:45:00Z",
+    numeroFacture: "", taille: 1240000, pages: 1, ocr: true,
+    texte: "NOTE DE FRAIS - déplacement professionnel Lyon. Restaurant Le Bouchon Lyonnais, 22 février 2026. Repas client 68,00 euros TTC dont TVA 10% 6,18. Billet de train aller-retour Paris Lyon 142,00 euros. Taxi gare 24,50. Total à rembourser 234,50 euros. Motif : rendez-vous client dossier fiscal." },
+
+  { nom: "declaration-tva-CA3-fevrier.pdf", client: "DUPONT SARL", type: "Déclaration fiscale",
+    expediteur: "noreply@impots.gouv.fr", expediteurNom: "DGFiP",
+    objet: "Accusé de réception déclaration TVA CA3", recu: "2026-03-20T11:02:00Z",
+    numeroFacture: "", taille: 62000, pages: 1, ocr: false,
+    texte: "ACCUSÉ DE RÉCEPTION. Déclaration CA3 de TVA au titre du mois de février 2026. SIREN 812 456 789. TVA collectée 4 812,00 euros. TVA déductible sur immobilisations 340,00. TVA déductible sur autres biens et services 1 918,44. TVA nette due 2 553,56 euros. Télépaiement enregistré le 20 mars 2026." },
+
+  { nom: "bulletin-paie-fevrier-DUBOIS.pdf", client: "MARTIN & Associés", type: "Bulletin de paie",
+    expediteur: "paie@martin-associes.fr", expediteurNom: "Service paie",
+    objet: "Bulletins de paie février", recu: "2026-02-28T18:20:00Z",
+    numeroFacture: "", taille: 88000, pages: 1, ocr: false,
+    texte: "BULLETIN DE PAIE février 2026. Salarié DUBOIS Camille, poste assistant comptable. Salaire brut mensuel 2 480,00 euros. Cotisations salariales 545,60. Net imposable 2 105,30. Net à payer avant impôt 1 934,40 euros. Prélèvement à la source 116,06. Net versé 1 818,34 euros. Congés payés acquis 12,5 jours." },
+
+  { nom: "contrat-maintenance-2026.pdf", client: "DUPONT SARL", type: "Contrat",
+    expediteur: "contrats@infoservices.fr", expediteurNom: "Info Services",
+    objet: "Renouvellement contrat de maintenance", recu: "2026-01-08T10:15:00Z",
+    numeroFacture: "", taille: 210000, pages: 6, ocr: false,
+    texte: "CONTRAT DE MAINTENANCE INFORMATIQUE. Entre Info Services SAS et DUPONT SARL. Durée douze mois à compter du 1er janvier 2026, renouvelable par tacite reconduction. Redevance annuelle 2 880,00 euros hors taxes payable trimestriellement. Délai d'intervention garanti quatre heures ouvrées. Résiliation avec préavis de trois mois par lettre recommandée." },
+
+  { nom: "urssaf-appel-cotisations-T1.pdf", client: "MARTIN & Associés", type: "Courrier administratif",
+    expediteur: "contact@urssaf.fr", expediteurNom: "URSSAF Île-de-France",
+    objet: "Appel de cotisations premier trimestre", recu: "2026-01-15T08:00:00Z",
+    numeroFacture: "", taille: 74000, pages: 2, ocr: false,
+    texte: "APPEL DE COTISATIONS ET CONTRIBUTIONS SOCIALES. Premier trimestre 2026. Compte cotisant 117 000 456 789. Assiette 74 400,00 euros. Cotisations maladie maternité 5 208,00. Allocations familiales 2 604,00. Retraite complémentaire 4 464,00. Total dû 12 276,00 euros. Date limite de paiement le 15 février 2026." },
+
+  { nom: "scan-facture-fournisseur-papeterie.jpg", client: NON_CLASSE, type: "Facture fournisseur",
+    expediteur: "ventes@papeterie-centrale.fr", expediteurNom: "Papeterie Centrale",
+    objet: "Votre commande du 3 mars", recu: "2026-03-05T14:22:00Z",
+    numeroFacture: "PC-2026-8841", taille: 980000, pages: 1, ocr: true,
+    texte: "PAPETERIE CENTRALE - FACTURE PC-2026-8841 du 5 mars 2026. Ramettes papier A4 80g x 20 : 118,00. Cartouches encre laser x 4 : 342,00. Classeurs dos 8cm x 30 : 89,70. Total HT 549,70 euros. TVA 20% 109,94. Total TTC 659,64 euros. Règlement à 30 jours fin de mois." },
+
+  { nom: "facture-expert-comptable-honoraires.pdf", client: NON_CLASSE, type: "Facture fournisseur",
+    expediteur: "facturation@legalpartner.fr", expediteurNom: "Legal Partner",
+    objet: "Honoraires quatrième trimestre", recu: "2026-01-22T09:40:00Z",
+    numeroFacture: "LP-4412", taille: 68000, pages: 1, ocr: false,
+    texte: "FACTURE D'HONORAIRES LP-4412. Prestations juridiques quatrième trimestre 2025. Rédaction de statuts 1 200,00. Assemblée générale ordinaire 450,00. Conseil fiscal 800,00. Total hors taxes 2 450,00 euros. TVA 20% 490,00. Net à payer 2 940,00 euros TTC. Échéance 22 février 2026." }
+];
+
+async function chargerDemo() {
+  const docs = [];
+  for (const [i, d] of DEMO.entries()) {
+    docs.push({
+      id: "demo-" + i,
+      ext: extensionDe(d.nom),
+      annee: new Date(d.recu).getFullYear(),
+      source: "Démonstration",
+      capture: new Date().toISOString(),
+      webLink: "", messageId: "", attachmentId: "",
+      ...d
+    });
+  }
+  await DB.ecrireLot("documents", docs);
+  Index.reconstruire(await DB.tout("documents"));
+  toast(`${docs.length} documents de démonstration chargés.`, "ok");
+}
+
+
+/* ════════════════════════════════════════════════════════════════════════
+   12. Navigation et événements
+   ════════════════════════════════════════════════════════════════════════ */
+
+function basculerVue(nom) {
+  $$(".onglet").forEach(o => o.setAttribute("aria-selected", String(o.dataset.vue === nom)));
+  $$(".vue").forEach(v => v.hidden = v.id !== "vue-" + nom);
+  if (nom === "anomalies")    rendreAnomalies();
+  if (nom === "referentiels") { rendreClients(); rendreRegles(); }
+  if (nom === "reglages")     rendreStats();
+}
+
+function rendreTout() {
+  rendreResultats();
+  majBadgeAnomalies();
+  remplirSelect($("#depotClient"), [NON_CLASSE, ...Classement.clients.map(c => c.nom)], NON_CLASSE);
+  remplirSelect($("#depotType"), TYPES_DOCUMENT, "Non déterminé");
+}
+
+function brancherEvenements() {
+
+  // Onglets
+  $$(".onglet").forEach(o => o.addEventListener("click", () => basculerVue(o.dataset.vue)));
+
+  // Recherche au fil de la frappe, temporisée
+  let minuterie;
+  $("#saisieRecherche").addEventListener("input", e => {
+    clearTimeout(minuterie);
+    minuterie = setTimeout(() => {
+      Etat.requete = e.target.value;
+      Etat.page = 0; Etat.selection = null;
+      rendreResultats();
+    }, 180);
+  });
+
+  // Ctrl+K, flèches, Échap
+  document.addEventListener("keydown", e => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault(); $("#saisieRecherche").focus(); $("#saisieRecherche").select(); return;
+    }
+    if ($("#vue-recherche").hidden) return;
+    const dansChamp = ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName);
+    if (dansChamp && document.activeElement !== $("#saisieRecherche")) return;
+
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      if (!Etat.resultats.length) return;
+      e.preventDefault();
+      const i = Etat.resultats.findIndex(d => d.id === Etat.selection?.id);
+      const j = e.key === "ArrowDown"
+        ? Math.min(Etat.resultats.length - 1, i + 1)
+        : Math.max(0, i - 1);
+      selectionner(Etat.resultats[j].id);
+    }
+    if (e.key === "Escape" && document.activeElement === $("#saisieRecherche")) {
+      $("#saisieRecherche").value = ""; Etat.requete = ""; Etat.page = 0; rendreResultats();
+    }
+  });
+
+  // Résultats et facettes (délégation)
+  $("#listeResultats").addEventListener("click", e => {
+    const b = e.target.closest(".resultat");
+    if (b) selectionner(b.dataset.id, false);
+  });
+
+  document.addEventListener("click", e => {
+    const f = e.target.closest(".facette");
+    if (!f) return;
+    const champ = f.dataset.facette, valeur = f.dataset.valeur;
+    const courant = Etat.filtres[champ];
+    Etat.filtres[champ] = courant === valeur ? null : (champ === "annee" ? Number(valeur) : valeur);
+    if (champ === "annee" && Etat.filtres[champ] !== null) Etat.filtres.annee = Number(valeur);
+    Etat.page = 0; Etat.selection = null;
+    rendreResultats();
+  });
+
+  $("#filtreDu").addEventListener("change", e => { Etat.filtres.du = e.target.value || null; Etat.page = 0; rendreResultats(); });
+  $("#filtreAu").addEventListener("change", e => { Etat.filtres.au = e.target.value || null; Etat.page = 0; rendreResultats(); });
+  $("#filtreScannes").addEventListener("change", e => { Etat.filtres.scannes = e.target.checked; Etat.page = 0; rendreResultats(); });
+
+  $("#btnResetFiltres").addEventListener("click", () => {
+    Etat.filtres = { annee: null, client: null, type: null, ext: null, du: null, au: null, scannes: false };
+    $("#filtreDu").value = ""; $("#filtreAu").value = ""; $("#filtreScannes").checked = false;
+    Etat.page = 0; rendreResultats();
+  });
+
+  $("#btnPrec").addEventListener("click", () => { Etat.page = Math.max(0, Etat.page - 1); Etat.selection = null; rendreResultats(); });
+  $("#btnSuiv").addEventListener("click", () => { Etat.page++; Etat.selection = null; rendreResultats(); });
+
+  // Import
+  $("#btnLancerImport").addEventListener("click", lancerImport);
+  $("#btnArreterImport").addEventListener("click", () => { Etat.arretDemande = true; });
+  $("#btnSyncRapide").addEventListener("click", synchroniserRapide);
+  $("#depotFichiers").addEventListener("change", e => {
+    if (e.target.files.length) deposerFichiers(Array.from(e.target.files));
+    e.target.value = "";
+  });
+
+  // Référentiels
+  $("#btnAjouterClient").addEventListener("click", async () => {
+    await DB.ecrire("clients", { nom: "Nouveau client", emails: "", domaines: "" });
+    await Classement.charger(); rendreClients();
+  });
+  $("#btnAjouterRegle").addEventListener("click", async () => {
+    await DB.ecrire("regles", { priorite: 100, champ: "Objet", motifs: "", type: "Non déterminé", actif: true });
+    await Classement.charger(); rendreRegles();
+  });
+
+  document.addEventListener("click", async e => {
+    const b = e.target.closest("[data-action]");
+    if (!b) return;
+    const tr = b.closest("tr");
+    if (b.dataset.action === "suppr-client") {
+      await DB.effacer("clients", Number(tr.dataset.id)); await Classement.charger(); rendreClients();
+    }
+    if (b.dataset.action === "suppr-regle") {
+      await DB.effacer("regles", Number(tr.dataset.id)); await Classement.charger(); rendreRegles();
+    }
+    if (b.dataset.action === "rattacher") {
+      await rattacherExpediteur(tr.dataset.email, $("[data-champ=client]", tr).value);
+    }
+  });
+
+  document.addEventListener("change", e => {
+    if (e.target.closest("#tableClients, #tableRegles")) sauverReferentiels();
+  });
+
+  // Réglages
+  $("#btnExporter").addEventListener("click", exporterBase);
+  $("#fichierImport").addEventListener("change", e => {
+    if (e.target.files[0]) importerBase(e.target.files[0]);
+    e.target.value = "";
+  });
+  $("#btnPersister").addEventListener("click", async () => {
+    const ok = await navigator.storage?.persist?.();
+    toast(ok ? "Stockage protégé." : "Le navigateur a refusé. Exportez régulièrement.", ok ? "ok" : "warn", 6000);
+    rendreStats();
+  });
+  $("#btnReindexer").addEventListener("click", async () => {
+    Index.reconstruire(await DB.tout("documents"));
+    rendreTout(); rendreStats(); toast("Index reconstruit.", "ok");
+  });
+  $("#btnPurger").addEventListener("click", async () => {
+    if (!confirm("Effacer définitivement toute la base locale ?\n\nVos mails et vos fichiers OneDrive ne sont pas touchés.")) return;
+    for (const m of ["documents", "fichiers"]) await DB.vider(m);
+    Index.vider(); rendreTout(); rendreStats(); toast("Base locale effacée.", "ok");
+  });
+  $("#btnSeConnecter").addEventListener("click", async () => {
+    try { await Graph.connecter(); await apresConnexion(); toast("Connecté.", "ok"); }
+    catch (e) { toast(e.message, "err", 7000); }
+  });
+  $("#btnSeDeconnecter").addEventListener("click", async () => {
+    await Graph.deconnecter(); rendreStats(); toast("Déconnecté.");
+  });
+  $("#btnMajConfig").addEventListener("click", async () => {
+    localStorage.setItem("docflow.clientId", $("#regClientId").value.trim());
+    localStorage.setItem("docflow.tenantId", $("#regTenantId").value.trim());
+    toast("Enregistré. Rechargez la page.", "ok");
+  });
+
+  // Thème
+  $("#btnTheme").addEventListener("click", () => {
+    const actuel = document.documentElement.getAttribute("data-theme");
+    const suivant = actuel === "dark" ? "light" : actuel === "light" ? "" : "dark";
+    if (suivant) document.documentElement.setAttribute("data-theme", suivant);
+    else document.documentElement.removeAttribute("data-theme");
+    localStorage.setItem("docflow.theme", suivant);
+  });
+
+  // Configuration initiale
+  $("#btnEnregistrerConfig").addEventListener("click", async () => {
+    const id = $("#cfgClientId").value.trim();
+    if (!/^[0-9a-f-]{36}$/i.test(id)) { toast("L'ID d'application doit être un GUID de 36 caractères.", "err"); return; }
+    localStorage.setItem("docflow.clientId", id);
+    localStorage.setItem("docflow.tenantId", $("#cfgTenantId").value.trim());
+    await demarrerApplication();
+    try { await Graph.connecter(); await apresConnexion(); toast("Connecté.", "ok"); }
+    catch (e) { toast(e.message, "err", 8000); }
+  });
+
+  $("#btnModeDemo").addEventListener("click", async () => {
+    Etat.demo = true;
+    await demarrerApplication();
+    await chargerDemo();
+    rendreTout(); rendreStats();
+    toast("Mode démonstration : cherchez « TVA », « échéance », « restaurant »…", "", 8000);
+  });
+}
+
+async function apresConnexion() {
+  try {
+    const dossiers = await Graph.dossiers();
+    const sel = $("#impDossier");
+    sel.innerHTML = dossiers
+      .sort((a, b) => (b.totalItemCount || 0) - (a.totalItemCount || 0))
+      .map(d => `<option value="${echapper(d.id)}">${echapper(d.displayName)} (${d.totalItemCount || 0})</option>`).join("");
+    const boite = dossiers.find(d => /boîte de réception|inbox/i.test(d.displayName));
+    if (boite) sel.value = boite.id;
+  } catch (e) {
+    console.warn(e);
+  }
+  rendreStats();
+}
+
+
+/* ════════════════════════════════════════════════════════════════════════
+   13. Démarrage
+   ════════════════════════════════════════════════════════════════════════ */
+
+const REGLES_INITIALES = [
+  { priorite: 10, champ: "Objet", motifs: "facture\ninvoice\nfact.\nnote de débit", type: "Facture fournisseur", actif: true },
+  { priorite: 20, champ: "Objet", motifs: "relevé\nreleve de compte\nextrait de compte", type: "Relevé bancaire", actif: true },
+  { priorite: 30, champ: "Objet", motifs: "note de frais\nfrais de déplacement\nremboursement de frais", type: "Note de frais", actif: true },
+  { priorite: 40, champ: "Objet", motifs: "bulletin de paie\nfiche de paie\nbulletin de salaire", type: "Bulletin de paie", actif: true },
+  { priorite: 50, champ: "Objet", motifs: "tva\nca3\nliasse\ndéclaration", type: "Déclaration fiscale", actif: true },
+  { priorite: 60, champ: "Expéditeur", motifs: "@urssaf.fr\n@impots.gouv.fr\n@dgfip\n@net-entreprises.fr", type: "Courrier administratif", actif: true },
+  { priorite: 70, champ: "Objet", motifs: "contrat\navenant\nconvention", type: "Contrat", actif: true },
+  { priorite: 80, champ: "Texte extrait", motifs: "montant total ttc\nnet à payer\ntva sur les débits", type: "Facture fournisseur", actif: true }
+];
+
+async function demarrerApplication() {
+  $("#ecranConfig").hidden = true;
+  $("#app").hidden = false;
+
+  await DB.ouvrir();
+
+  if (!(await DB.tout("regles")).length) await DB.ecrireLot("regles", REGLES_INITIALES);
+  await Classement.charger();
+
+  Index.reconstruire(await DB.tout("documents"));
+
+  const auj = new Date();
+  $("#impAu").value = auj.toISOString().slice(0, 10);
+  $("#impDu").value = new Date(auj.getTime() - 30 * 864e5).toISOString().slice(0, 10);
+
+  $("#regClientId").value = localStorage.getItem("docflow.clientId") || "";
+  $("#regTenantId").value = localStorage.getItem("docflow.tenantId") || "";
+
+  rendreTout();
+  rendreStats();
+}
+
+(async function demarrer() {
+  const theme = localStorage.getItem("docflow.theme");
+  if (theme) document.documentElement.setAttribute("data-theme", theme);
+
+  $("#uriRedirection").textContent = location.origin + location.pathname;
+  brancherEvenements();
+
+  const clientId = localStorage.getItem("docflow.clientId");
+  const tenantId = localStorage.getItem("docflow.tenantId");
+
+  if (clientId) {
+    try { await Graph.init(clientId, tenantId); } catch (e) { console.warn("MSAL", e); }
+    await demarrerApplication();
+    if (Graph.compte) await apresConnexion();
+  } else {
+    // Pas encore configuré : on reste sur l'écran d'accueil, mais la base
+    // locale peut déjà contenir des documents d'une session précédente.
+    await DB.ouvrir();
+    const dejaLa = await DB.tout("documents");
+    if (dejaLa.length) { Etat.demo = true; await demarrerApplication(); }
+  }
+})();
+</script>
+</body>
+</html>
