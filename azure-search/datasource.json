@@ -1,0 +1,17 @@
+{
+  "name": "ds-docflow-sharepoint",
+  "description": "Variante pull (annexe) — bibliothèque DocumentsComptables. Non utilisée en mode nominal, voir README.md.",
+  "type": "sharepoint",
+  "credentials": {
+    "connectionString": "SharePointOnlineEndpoint=https://moncabinet.sharepoint.com/sites/CabinetCompta;ApplicationId=<APP_ID>;ApplicationSecret=<SECRET>;TenantId=<TENANT_ID>"
+  },
+  "container": {
+    "name": "useQuery",
+    "query": "includeLibrary=https://moncabinet.sharepoint.com/sites/CabinetCompta/DocumentsComptables"
+  },
+  "dataChangeDetectionPolicy": {
+    "@odata.type": "#Microsoft.Azure.Search.HighWaterMarkChangeDetectionPolicy",
+    "highWaterMarkColumnName": "metadata_spo_item_last_modified"
+  },
+  "dataDeletionDetectionPolicy": null
+}

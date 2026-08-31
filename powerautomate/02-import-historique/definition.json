@@ -1,0 +1,239 @@
+{
+  "$comment": "DocFlow Compta — 02-import-historique. Déclenché depuis Power Apps (écran scrImport). Rejoue une plage de dates de la boîte Outlook en réutilisant 01b-traiter-fichier. Adapté aux rattrapages ponctuels ; pour la reprise initiale de plusieurs années, utiliser scripts/import/Import-OutlookHistorique.ps1 (docs/09 §9.2).",
+  "definition": {
+    "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+    "contentVersion": "1.0.0.0",
+    "parameters": {
+      "$connections": { "type": "Object", "defaultValue": {} },
+      "$authentication": { "type": "SecureObject", "defaultValue": {} }
+    },
+
+    "triggers": {
+      "manual": {
+        "type": "Request",
+        "kind": "PowerApp",
+        "inputs": {
+          "schema": {
+            "type": "object",
+            "properties": {
+              "dateDebut":        { "type": "string" },
+              "dateFin":          { "type": "string" },
+              "dossier":          { "type": "string" },
+              "expediteurFiltre": { "type": "string" },
+              "uniquementAvecPJ": { "type": "string" },
+              "modeSimulation":   { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+
+    "actions": {
+
+      "Init_compteurs": {
+        "type": "InitializeVariable",
+        "runAfter": {},
+        "inputs": {
+          "variables": [
+            { "name": "varNbMails",    "type": "integer", "value": 0 },
+            { "name": "varNbFichiers", "type": "integer", "value": 0 },
+            { "name": "varNbDoublons", "type": "integer", "value": 0 },
+            { "name": "varNbErreurs",  "type": "integer", "value": 0 }
+          ]
+        }
+      },
+
+      "Init_campagne": {
+        "type": "InitializeVariable",
+        "runAfter": { "Init_compteurs": ["Succeeded"] },
+        "inputs": {
+          "variables": [
+            { "name": "varCampagneId", "type": "string", "value": "@{concat('IMP-APP-', formatDateTime(utcNow(), 'yyyyMMdd-HHmmss'))}" }
+          ]
+        }
+      },
+
+      "Ouvrir_la_campagne": {
+        "type": "ApiConnection",
+        "runAfter": { "Init_campagne": ["Succeeded"] },
+        "inputs": {
+          "host": { "connection": { "referenceName": "dfc_sharepointonline" } },
+          "method": "post",
+          "path": "/datasets/@{encodeURIComponent(encodeURIComponent(parameters('evDocFlow_SiteUrl')))}/tables/@{encodeURIComponent(encodeURIComponent('ImportsHistoriques'))}/items",
+          "body": {
+            "Title": "@{variables('varCampagneId')}",
+            "ImpDateDebut": "@{triggerBody()?['dateDebut']}",
+            "ImpDateFin": "@{triggerBody()?['dateFin']}",
+            "ImpDossier": "@{coalesce(triggerBody()?['dossier'], 'Inbox')}",
+            "ImpStatut": { "Value": "En cours" }
+          }
+        }
+      },
+
+      "Obtenir_les_emails": {
+        "$comment": "L'action plafonne à 250 messages et ne pagine pas. Au-delà, découper en fenêtres mensuelles depuis l'application, ou passer au script PowerShell Graph.",
+        "type": "ApiConnection",
+        "runAfter": { "Ouvrir_la_campagne": ["Succeeded"] },
+        "inputs": {
+          "host": { "connection": { "referenceName": "dfc_office365" } },
+          "method": "get",
+          "path": "/v3/Mail",
+          "queries": {
+            "folderPath": "@{coalesce(triggerBody()?['dossier'], 'Inbox')}",
+            "fetchOnlyWithAttachment": "@{triggerBody()?['uniquementAvecPJ']}",
+            "includeAttachments": true,
+            "importance": "Any",
+            "searchQuery": "@{concat('received>=', triggerBody()?['dateDebut'], ' AND received<=', triggerBody()?['dateFin'], if(empty(triggerBody()?['expediteurFiltre']), '', concat(' AND from:', triggerBody()?['expediteurFiltre'])))}",
+            "top": 250
+          }
+        },
+        "retryPolicy": { "type": "exponential", "count": 4, "interval": "PT10S" }
+      },
+
+      "Pour_chaque_mail": {
+        "type": "Foreach",
+        "runAfter": { "Obtenir_les_emails": ["Succeeded"] },
+        "foreach": "@body('Obtenir_les_emails')?['value']",
+        "runtimeConfiguration": { "concurrency": { "repetitions": 1 } },
+        "actions": {
+
+          "Incrementer_mails": {
+            "type": "IncrementVariable",
+            "inputs": { "name": "varNbMails", "value": 1 }
+          },
+
+          "Verifier_deja_traite": {
+            "type": "ApiConnection",
+            "runAfter": { "Incrementer_mails": ["Succeeded"] },
+            "inputs": {
+              "host": { "connection": { "referenceName": "dfc_sharepointonline" } },
+              "method": "get",
+              "path": "/datasets/@{encodeURIComponent(encodeURIComponent(parameters('evDocFlow_SiteUrl')))}/tables/@{encodeURIComponent(encodeURIComponent(parameters('evDocFlow_BibliothequeNom')))}/items",
+              "queries": { "$filter": "MailInternetMessageId eq '@{item()?['internetMessageId']}'", "$top": 1 }
+            }
+          },
+
+          "Si_a_traiter": {
+            "type": "If",
+            "runAfter": { "Verifier_deja_traite": ["Succeeded"] },
+            "expression": {
+              "and": [
+                { "equals": [ "@length(body('Verifier_deja_traite')?['value'])", 0 ] },
+                { "not": { "equals": [ "@triggerBody()?['modeSimulation']", "true" ] } }
+              ]
+            },
+            "actions": {
+
+              "Pour_chaque_piece_jointe": {
+                "$comment": "La résolution du client et la classification sont faites par le flux enfant, exactement comme en temps réel : un import rétroactif produit des documents rigoureusement identiques à ceux captés au fil de l'eau.",
+                "type": "Foreach",
+                "foreach": "@coalesce(item()?['attachments'], json('[]'))",
+                "runtimeConfiguration": { "concurrency": { "repetitions": 1 } },
+                "actions": {
+                  "Traiter_le_fichier": {
+                    "type": "Workflow",
+                    "inputs": {
+                      "host": { "workflowReferenceName": "01b-traiter-fichier" },
+                      "body": {
+                        "nomFichier": "@{items('Pour_chaque_piece_jointe')?['name']}",
+                        "contenuBase64": "@{items('Pour_chaque_piece_jointe')?['contentBytes']}",
+                        "internetMessageId": "@{items('Pour_chaque_mail')?['internetMessageId']}",
+                        "webLink": "@{items('Pour_chaque_mail')?['webLink']}",
+                        "expediteurAdresse": "@{toLower(items('Pour_chaque_mail')?['from'])}",
+                        "expediteurNom": "@{items('Pour_chaque_mail')?['from']}",
+                        "destinataires": "@{items('Pour_chaque_mail')?['toRecipients']}",
+                        "objet": "@{items('Pour_chaque_mail')?['subject']}",
+                        "dateReception": "@{items('Pour_chaque_mail')?['receivedDateTime']}",
+                        "corpsTexte": "@{items('Pour_chaque_mail')?['bodyPreview']}",
+                        "clientNom": "_NON CLASSE",
+                        "typeDocument": "Non déterminé",
+                        "nbPiecesJointes": "@{length(coalesce(items('Pour_chaque_mail')?['attachments'], json('[]')))}",
+                        "correlationId": "@{variables('varCampagneId')}",
+                        "source": "Import historique"
+                      }
+                    }
+                  },
+
+                  "Comptabiliser": {
+                    "type": "Switch",
+                    "runAfter": { "Traiter_le_fichier": ["Succeeded", "Failed", "TimedOut"] },
+                    "expression": "@coalesce(body('Traiter_le_fichier')?['statut'], 'Erreur')",
+                    "cases": {
+                      "OK":      { "case": "OK",      "actions": { "Inc_fichiers": { "type": "IncrementVariable", "inputs": { "name": "varNbFichiers", "value": 1 } } } },
+                      "Doublon": { "case": "Doublon", "actions": { "Inc_doublons": { "type": "IncrementVariable", "inputs": { "name": "varNbDoublons", "value": 1 } } } }
+                    },
+                    "default": { "actions": { "Inc_erreurs": { "type": "IncrementVariable", "inputs": { "name": "varNbErreurs", "value": 1 } } } }
+                  }
+                }
+              },
+
+              "Mettre_a_jour_curseur": {
+                "$comment": "Point de reprise : une interruption laisse une campagne exploitable plutôt qu'un état inconnu.",
+                "type": "ApiConnection",
+                "runAfter": { "Pour_chaque_piece_jointe": ["Succeeded", "Failed"] },
+                "inputs": {
+                  "host": { "connection": { "referenceName": "dfc_sharepointonline" } },
+                  "method": "patch",
+                  "path": "/datasets/@{encodeURIComponent(encodeURIComponent(parameters('evDocFlow_SiteUrl')))}/tables/@{encodeURIComponent(encodeURIComponent('ImportsHistoriques'))}/items/@{encodeURIComponent(string(body('Ouvrir_la_campagne')?['ID']))}",
+                  "body": {
+                    "ImpCurseur": "@{items('Pour_chaque_mail')?['receivedDateTime']}",
+                    "ImpNbMailsLus": "@{variables('varNbMails')}",
+                    "ImpNbFichiers": "@{variables('varNbFichiers')}",
+                    "ImpNbDoublons": "@{variables('varNbDoublons')}",
+                    "ImpNbErreurs": "@{variables('varNbErreurs')}"
+                  }
+                }
+              }
+            },
+            "else": { "actions": {} }
+          }
+        }
+      },
+
+      "Cloturer_la_campagne": {
+        "type": "ApiConnection",
+        "runAfter": { "Pour_chaque_mail": ["Succeeded", "Failed", "TimedOut"] },
+        "inputs": {
+          "host": { "connection": { "referenceName": "dfc_sharepointonline" } },
+          "method": "patch",
+          "path": "/datasets/@{encodeURIComponent(encodeURIComponent(parameters('evDocFlow_SiteUrl')))}/tables/@{encodeURIComponent(encodeURIComponent('ImportsHistoriques'))}/items/@{encodeURIComponent(string(body('Ouvrir_la_campagne')?['ID']))}",
+          "body": {
+            "ImpStatut": { "Value": "@{if(equals(result('Pour_chaque_mail')[0]?['status'], 'Succeeded'), 'Terminé', 'Interrompu')}" },
+            "ImpNbMailsLus": "@{variables('varNbMails')}",
+            "ImpNbFichiers": "@{variables('varNbFichiers')}",
+            "ImpNbDoublons": "@{variables('varNbDoublons')}",
+            "ImpNbErreurs": "@{variables('varNbErreurs')}"
+          }
+        }
+      },
+
+      "Repondre_a_PowerApps": {
+        "type": "Response",
+        "kind": "PowerApp",
+        "runAfter": { "Cloturer_la_campagne": ["Succeeded", "Failed"] },
+        "inputs": {
+          "statusCode": 200,
+          "body": {
+            "campagneId": "@{variables('varCampagneId')}",
+            "nbMails": "@{string(variables('varNbMails'))}",
+            "nbFichiers": "@{string(variables('varNbFichiers'))}",
+            "nbDoublons": "@{string(variables('varNbDoublons'))}",
+            "nbErreurs": "@{string(variables('varNbErreurs'))}"
+          },
+          "schema": {
+            "type": "object",
+            "properties": {
+              "campagneId": { "type": "string" },
+              "nbMails":    { "type": "string" },
+              "nbFichiers": { "type": "string" },
+              "nbDoublons": { "type": "string" },
+              "nbErreurs":  { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+
+    "outputs": {}
+  }
+}

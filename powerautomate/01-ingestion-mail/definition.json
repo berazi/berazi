@@ -1,0 +1,420 @@
+{
+  "$comment": "DocFlow Compta — 01-ingestion-mail (flux parent). Capture temps réel. Ne traite aucun fichier lui-même : il résout le client, détermine le type et délègue chaque pièce jointe au flux enfant 01b-traiter-fichier. Logique détaillée : docs/03 §3.2.",
+  "definition": {
+    "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+    "contentVersion": "1.0.0.0",
+    "parameters": {
+      "$connections": { "type": "Object", "defaultValue": {} },
+      "$authentication": { "type": "SecureObject", "defaultValue": {} }
+    },
+
+    "triggers": {
+      "A_la_reception_d_un_e_mail": {
+        "type": "ApiConnectionNotification",
+        "splitOn": "@triggerBody()?['value']",
+        "inputs": {
+          "host": { "connection": { "referenceName": "dfc_office365" } },
+          "fetch": {
+            "method": "get",
+            "pathTemplate": { "template": "/v3/Mail/OnNewEmail" },
+            "queries": {
+              "folderPath": "@parameters('evDocFlow_DossierOutlook')",
+              "importance": "Any",
+              "fetchOnlyWithAttachment": false,
+              "includeAttachments": true,
+              "subjectFilter": ""
+            }
+          },
+          "subscribe": {
+            "method": "post",
+            "pathTemplate": { "template": "/GraphMailSubscriptionPoke/$subscriptions" },
+            "body": { "NotificationUrl": "@{listCallbackUrl()}" },
+            "queries": {
+              "folderPath": "@parameters('evDocFlow_DossierOutlook')",
+              "importance": "Any",
+              "fetchOnlyWithAttachment": false,
+              "includeAttachments": true
+            }
+          }
+        },
+        "runtimeConfiguration": {
+          "concurrency": { "runs": 5 }
+        }
+      }
+    },
+
+    "actions": {
+
+      "Init_correlation": {
+        "type": "InitializeVariable",
+        "runAfter": {},
+        "inputs": { "variables": [ { "name": "varCorrelationId", "type": "string", "value": "@{workflow()['run']['name']}" } ] }
+      },
+      "Init_client": {
+        "type": "InitializeVariable",
+        "runAfter": { "Init_correlation": ["Succeeded"] },
+        "inputs": { "variables": [ { "name": "varClientNom", "type": "string", "value": "_NON CLASSE" } ] }
+      },
+      "Init_type": {
+        "type": "InitializeVariable",
+        "runAfter": { "Init_client": ["Succeeded"] },
+        "inputs": { "variables": [ { "name": "varTypeDocument", "type": "string", "value": "Non déterminé" } ] }
+      },
+      "Init_compteurs": {
+        "type": "InitializeVariable",
+        "runAfter": { "Init_type": ["Succeeded"] },
+        "inputs": {
+          "variables": [
+            { "name": "varNbTraites", "type": "integer", "value": 0 },
+            { "name": "varNbErreurs", "type": "integer", "value": 0 }
+          ]
+        }
+      },
+      "Init_expediteur": {
+        "$comment": "Normalisation en minuscules une fois pour toutes : toutes les comparaisons qui suivent en dépendent.",
+        "type": "InitializeVariable",
+        "runAfter": { "Init_compteurs": ["Succeeded"] },
+        "inputs": {
+          "variables": [
+            { "name": "varExpediteur", "type": "string", "value": "@{toLower(trim(coalesce(triggerOutputs()?['body/from'], '')))}" }
+          ]
+        }
+      },
+
+      "CONTROLES_ENTREE": {
+        "type": "Scope",
+        "runAfter": { "Init_expediteur": ["Succeeded"] },
+        "actions": {
+
+          "Lire_expediteurs_ignores": {
+            "type": "ApiConnection",
+            "inputs": {
+              "host": { "connection": { "referenceName": "dfc_sharepointonline" } },
+              "method": "get",
+              "path": "/datasets/@{encodeURIComponent(encodeURIComponent(parameters('evDocFlow_SiteUrl')))}/tables/@{encodeURIComponent(encodeURIComponent('ExpediteursIgnores'))}/items",
+              "queries": {
+                "$filter": "IgnActif eq 1 and Title eq '@{variables('varExpediteur')}'",
+                "$top": 1
+              }
+            }
+          },
+
+          "Si_expediteur_ignore": {
+            "type": "If",
+            "runAfter": { "Lire_expediteurs_ignores": ["Succeeded"] },
+            "expression": { "greater": [ "@length(body('Lire_expediteurs_ignores')?['value'])", 0 ] },
+            "actions": {
+              "Terminer_ignore": {
+                "type": "Terminate",
+                "inputs": { "runStatus": "Succeeded" }
+              }
+            },
+            "else": { "actions": {} }
+          },
+
+          "Rechercher_message_deja_traite": {
+            "$comment": "Anti-rejeu. MailInternetMessageId est indexé : ce filtre reste délégué au serveur quel que soit le volume.",
+            "type": "ApiConnection",
+            "runAfter": { "Si_expediteur_ignore": ["Succeeded"] },
+            "inputs": {
+              "host": { "connection": { "referenceName": "dfc_sharepointonline" } },
+              "method": "get",
+              "path": "/datasets/@{encodeURIComponent(encodeURIComponent(parameters('evDocFlow_SiteUrl')))}/tables/@{encodeURIComponent(encodeURIComponent(parameters('evDocFlow_BibliothequeNom')))}/items",
+              "queries": {
+                "$filter": "MailInternetMessageId eq '@{triggerOutputs()?['body/internetMessageId']}'",
+                "$top": 1
+              }
+            },
+            "retryPolicy": { "type": "exponential", "count": 4, "interval": "PT10S" }
+          },
+
+          "Si_deja_traite": {
+            "type": "If",
+            "runAfter": { "Rechercher_message_deja_traite": ["Succeeded"] },
+            "expression": { "greater": [ "@length(body('Rechercher_message_deja_traite')?['value'])", 0 ] },
+            "actions": {
+              "Terminer_doublon": { "type": "Terminate", "inputs": { "runStatus": "Succeeded" } }
+            },
+            "else": { "actions": {} }
+          }
+        }
+      },
+
+      "RESOLUTION_CLIENT": {
+        "$comment": "Ordre volontaire : adresse exacte, puis domaine, puis libellé du client dans l'objet. Un domaine générique (orange.fr) sert plusieurs clients ; l'adresse exacte doit toujours l'emporter.",
+        "type": "Scope",
+        "runAfter": { "CONTROLES_ENTREE": ["Succeeded"] },
+        "actions": {
+
+          "Lire_clients_actifs": {
+            "type": "ApiConnection",
+            "inputs": {
+              "host": { "connection": { "referenceName": "dfc_sharepointonline" } },
+              "method": "get",
+              "path": "/datasets/@{encodeURIComponent(encodeURIComponent(parameters('evDocFlow_SiteUrl')))}/tables/@{encodeURIComponent(encodeURIComponent('Clients'))}/items",
+              "queries": { "$filter": "CliActif eq 1", "$top": 500 }
+            }
+          },
+
+          "Filtrer_par_adresse_exacte": {
+            "type": "Query",
+            "runAfter": { "Lire_clients_actifs": ["Succeeded"] },
+            "inputs": {
+              "from": "@body('Lire_clients_actifs')?['value']",
+              "where": "@contains(toLower(coalesce(item()?['CliEmails'], '')), variables('varExpediteur'))"
+            }
+          },
+
+          "Filtrer_par_domaine": {
+            "type": "Query",
+            "runAfter": { "Filtrer_par_adresse_exacte": ["Succeeded"] },
+            "inputs": {
+              "from": "@body('Lire_clients_actifs')?['value']",
+              "where": "@contains(toLower(coalesce(item()?['CliDomaines'], '')), last(split(variables('varExpediteur'), '@')))"
+            }
+          },
+
+          "Filtrer_par_libelle_dans_objet": {
+            "type": "Query",
+            "runAfter": { "Filtrer_par_domaine": ["Succeeded"] },
+            "inputs": {
+              "from": "@body('Lire_clients_actifs')?['value']",
+              "where": "@and(not(empty(item()?['Title'])), contains(toLower(coalesce(triggerOutputs()?['body/subject'], '')), toLower(item()?['Title'])))"
+            }
+          },
+
+          "Definir_client": {
+            "type": "SetVariable",
+            "runAfter": { "Filtrer_par_libelle_dans_objet": ["Succeeded"] },
+            "inputs": {
+              "name": "varClientNom",
+              "value": "@{if(greater(length(body('Filtrer_par_adresse_exacte')), 0), first(body('Filtrer_par_adresse_exacte'))?['Title'], if(greater(length(body('Filtrer_par_domaine')), 0), first(body('Filtrer_par_domaine'))?['Title'], if(greater(length(body('Filtrer_par_libelle_dans_objet')), 0), first(body('Filtrer_par_libelle_dans_objet'))?['Title'], '_NON CLASSE')))}"
+            }
+          }
+        }
+      },
+
+      "CLASSIFICATION": {
+        "$comment": "Les règles vivent dans une liste SharePoint : ajouter un fournisseur est une saisie de 20 secondes, pas un redéploiement (docs/02 §2.7).",
+        "type": "Scope",
+        "runAfter": { "RESOLUTION_CLIENT": ["Succeeded"] },
+        "actions": {
+
+          "Lire_regles": {
+            "type": "ApiConnection",
+            "inputs": {
+              "host": { "connection": { "referenceName": "dfc_sharepointonline" } },
+              "method": "get",
+              "path": "/datasets/@{encodeURIComponent(encodeURIComponent(parameters('evDocFlow_SiteUrl')))}/tables/@{encodeURIComponent(encodeURIComponent('ReglesClassification'))}/items",
+              "queries": { "$filter": "RegActif eq 1", "$orderby": "RegPriorite asc", "$top": 200 }
+            }
+          },
+
+          "Filtrer_regles_applicables": {
+            "type": "Query",
+            "runAfter": { "Lire_regles": ["Succeeded"] },
+            "inputs": {
+              "from": "@body('Lire_regles')?['value']",
+              "where": "@or(and(equals(item()?['RegChampCible']?['Value'], 'Objet'), greater(length(intersection(split(toLower(coalesce(item()?['RegMotsCles'],'')), decodeUriComponent('%0A')), split(toLower(coalesce(triggerOutputs()?['body/subject'],'')), decodeUriComponent('%0A')))), 0)), and(equals(item()?['RegChampCible']?['Value'], 'Expéditeur'), contains(variables('varExpediteur'), trim(first(split(toLower(coalesce(item()?['RegMotsCles'],'')), decodeUriComponent('%0A')))))))"
+            }
+          },
+
+          "Definir_type": {
+            "type": "SetVariable",
+            "runAfter": { "Filtrer_regles_applicables": ["Succeeded"] },
+            "inputs": {
+              "name": "varTypeDocument",
+              "value": "@{if(greater(length(body('Filtrer_regles_applicables')), 0), first(body('Filtrer_regles_applicables'))?['RegTypeDocument']?['Value'], 'Non déterminé')}"
+            }
+          }
+        }
+      },
+
+      "CORPS_DU_MAIL": {
+        "type": "Scope",
+        "runAfter": { "CLASSIFICATION": ["Succeeded"] },
+        "actions": {
+
+          "Convertir_HTML_en_texte": {
+            "type": "Compose",
+            "inputs": "@{trim(replace(replace(replace(coalesce(triggerOutputs()?['body/body'], ''), '<br>', decodeUriComponent('%0A')), '</p>', decodeUriComponent('%0A')), '&nbsp;', ' '))}"
+          },
+
+          "Si_corps_significatif": {
+            "$comment": "Un mail de trois lignes « voici la facture » ne mérite pas une ligne dans la GED : il n'apporte rien à la recherche et pollue les vues.",
+            "type": "If",
+            "runAfter": { "Convertir_HTML_en_texte": ["Succeeded"] },
+            "expression": {
+              "and": [
+                { "equals": [ "@parameters('evDocFlow_ArchiverCorpsMail')", "true" ] },
+                { "greater": [ "@length(outputs('Convertir_HTML_en_texte'))", 200 ] }
+              ]
+            },
+            "actions": {
+              "Traiter_corps_de_mail": {
+                "type": "Workflow",
+                "inputs": {
+                  "host": { "workflowReferenceName": "01b-traiter-fichier" },
+                  "body": {
+                    "nomFichier": "@{concat(formatDateTime(triggerOutputs()?['body/receivedDateTime'], 'yyyy-MM-dd'), '_Mail.txt')}",
+                    "contenuBase64": "@{base64(outputs('Convertir_HTML_en_texte'))}",
+                    "internetMessageId": "@{triggerOutputs()?['body/internetMessageId']}",
+                    "webLink": "@{triggerOutputs()?['body/webLink']}",
+                    "expediteurAdresse": "@{variables('varExpediteur')}",
+                    "expediteurNom": "@{triggerOutputs()?['body/from']}",
+                    "destinataires": "@{concat(coalesce(triggerOutputs()?['body/toRecipients'],''), ';', coalesce(triggerOutputs()?['body/ccRecipients'],''))}",
+                    "objet": "@{triggerOutputs()?['body/subject']}",
+                    "dateReception": "@{triggerOutputs()?['body/receivedDateTime']}",
+                    "corpsTexte": "@{outputs('Convertir_HTML_en_texte')}",
+                    "clientNom": "@{variables('varClientNom')}",
+                    "typeDocument": "Corps de mail",
+                    "nbPiecesJointes": "@{length(coalesce(triggerOutputs()?['body/attachments'], json('[]')))}",
+                    "correlationId": "@{variables('varCorrelationId')}",
+                    "source": "Flux temps réel"
+                  }
+                }
+              }
+            },
+            "else": { "actions": {} }
+          }
+        }
+      },
+
+      "PIECES_JOINTES": {
+        "type": "Scope",
+        "runAfter": { "CORPS_DU_MAIL": ["Succeeded", "Failed", "Skipped"] },
+        "actions": {
+
+          "Pour_chaque_piece_jointe": {
+            "type": "Foreach",
+            "foreach": "@coalesce(triggerOutputs()?['body/attachments'], json('[]'))",
+            "runtimeConfiguration": {
+              "$comment": "Parallélisme 1 : deux pièces jointes identiques traitées simultanément liraient toutes deux « pas de doublon » et écriraient toutes deux. Le séquentiel supprime cette classe de bug (docs/03 §3.2).",
+              "concurrency": { "repetitions": 1 }
+            },
+            "actions": {
+
+              "Si_piece_jointe_reelle": {
+                "type": "If",
+                "expression": {
+                  "and": [
+                    { "not": { "equals": [ "@coalesce(item()?['isInline'], false)", true ] } },
+                    { "not": { "startsWith": [ "@toLower(coalesce(item()?['name'], ''))", "image00" ] } },
+                    { "greater": [ "@coalesce(item()?['size'], 0)", 1024 ] }
+                  ]
+                },
+                "actions": {
+
+                  "Traiter_le_fichier": {
+                    "type": "Workflow",
+                    "inputs": {
+                      "host": { "workflowReferenceName": "01b-traiter-fichier" },
+                      "body": {
+                        "nomFichier": "@{item()?['name']}",
+                        "contenuBase64": "@{item()?['contentBytes']}",
+                        "internetMessageId": "@{triggerOutputs()?['body/internetMessageId']}",
+                        "webLink": "@{triggerOutputs()?['body/webLink']}",
+                        "expediteurAdresse": "@{variables('varExpediteur')}",
+                        "expediteurNom": "@{triggerOutputs()?['body/from']}",
+                        "destinataires": "@{concat(coalesce(triggerOutputs()?['body/toRecipients'],''), ';', coalesce(triggerOutputs()?['body/ccRecipients'],''))}",
+                        "objet": "@{triggerOutputs()?['body/subject']}",
+                        "dateReception": "@{triggerOutputs()?['body/receivedDateTime']}",
+                        "corpsTexte": "@{outputs('Convertir_HTML_en_texte')}",
+                        "clientNom": "@{variables('varClientNom')}",
+                        "typeDocument": "@{variables('varTypeDocument')}",
+                        "nbPiecesJointes": "@{length(coalesce(triggerOutputs()?['body/attachments'], json('[]')))}",
+                        "correlationId": "@{variables('varCorrelationId')}",
+                        "source": "Flux temps réel"
+                      }
+                    }
+                  },
+
+                  "Incrementer_traites": {
+                    "type": "IncrementVariable",
+                    "runAfter": { "Traiter_le_fichier": ["Succeeded"] },
+                    "inputs": { "name": "varNbTraites", "value": 1 }
+                  },
+
+                  "Incrementer_erreurs": {
+                    "$comment": "Le flux enfant renvoie normalement un statut plutôt que d'échouer ; ce cas couvre les échecs d'appel eux-mêmes.",
+                    "type": "IncrementVariable",
+                    "runAfter": { "Traiter_le_fichier": ["Failed", "TimedOut", "Skipped"] },
+                    "inputs": { "name": "varNbErreurs", "value": 1 }
+                  }
+                },
+                "else": { "actions": {} }
+              }
+            }
+          }
+        }
+      },
+
+      "GESTION_ERREURS": {
+        "$comment": "Une pièce jointe qui échoue ne fait échouer ni les autres, ni le mail. Un mail de 12 PJ dont une corrompue produit 11 documents et 1 ligne d'erreur — pas 0 document et un run rouge.",
+        "type": "Scope",
+        "runAfter": { "PIECES_JOINTES": ["Succeeded", "Failed", "TimedOut", "Skipped"] },
+        "actions": {
+
+          "Si_erreurs": {
+            "type": "If",
+            "expression": { "greater": [ "@variables('varNbErreurs')", 0 ] },
+            "actions": {
+
+              "Journaliser_erreur_mail": {
+                "type": "ApiConnection",
+                "inputs": {
+                  "host": { "connection": { "referenceName": "dfc_sharepointonline" } },
+                  "method": "post",
+                  "path": "/datasets/@{encodeURIComponent(encodeURIComponent(parameters('evDocFlow_SiteUrl')))}/tables/@{encodeURIComponent(encodeURIComponent('JournalTraitement'))}/items",
+                  "body": {
+                    "Title": "@{variables('varCorrelationId')}",
+                    "JrnFlux": "01-ingestion-mail",
+                    "JrnEtape": "Pièces jointes",
+                    "JrnNiveau": "Erreur",
+                    "JrnMessage": "@{concat(variables('varNbErreurs'), ' pièce(s) jointe(s) en échec sur ce message.')}",
+                    "JrnDetailTechnique": "@{string(result('PIECES_JOINTES'))}",
+                    "JrnMailMessageId": "@{triggerOutputs()?['body/internetMessageId']}",
+                    "JrnMailWebLink": { "Url": "@{triggerOutputs()?['body/webLink']}", "Description": "Ouvrir le message dans Outlook" },
+                    "JrnStatutReprise": "À reprendre",
+                    "JrnTentatives": 0,
+                    "JrnDateEvenement": "@{utcNow()}"
+                  }
+                }
+              },
+
+              "Alerter_immediatement": {
+                "$comment": "Alerte immédiate seulement ici ; le reste part dans le récapitulatif de 07h30. On ne veut pas quarante mails d'alerte, qu'on apprendrait à ignorer.",
+                "type": "ApiConnection",
+                "runAfter": { "Journaliser_erreur_mail": ["Succeeded"] },
+                "inputs": {
+                  "host": { "connection": { "referenceName": "dfc_office365" } },
+                  "method": "post",
+                  "path": "/v2/Mail",
+                  "body": {
+                    "To": "@{parameters('evDocFlow_EmailAlerte')}",
+                    "Subject": "@{concat('DocFlow — ', variables('varNbErreurs'), ' pièce(s) à traiter manuellement')}",
+                    "Body": "<p>Le traitement automatique a échoué pour <b>@{variables('varNbErreurs')}</b> pièce(s) jointe(s).</p><p><b>Expéditeur :</b> @{variables('varExpediteur')}<br><b>Objet :</b> @{triggerOutputs()?['body/subject']}<br><b>Reçu le :</b> @{formatDateTime(triggerOutputs()?['body/receivedDateTime'], 'dd/MM/yyyy HH:mm')}</p><p><a href=\"@{triggerOutputs()?['body/webLink']}\">Ouvrir le message dans Outlook</a></p><p style=\"color:#666;font-size:12px\">@{variables('varNbTraites')} pièce(s) ont en revanche été classées normalement.</p>",
+                    "Importance": "Normal"
+                  }
+                }
+              }
+            },
+            "else": { "actions": {} }
+          }
+        }
+      },
+
+      "Marquer_comme_lu": {
+        "type": "ApiConnection",
+        "runAfter": { "GESTION_ERREURS": ["Succeeded"] },
+        "inputs": {
+          "host": { "connection": { "referenceName": "dfc_office365" } },
+          "method": "post",
+          "path": "/v2/codeless/@{encodeURIComponent(triggerOutputs()?['body/id'])}/markAsRead"
+        }
+      }
+    },
+
+    "outputs": {}
+  }
+}

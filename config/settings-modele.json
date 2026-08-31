@@ -1,0 +1,96 @@
+{
+  "$comment": "Modèle de fichier de paramètres de déploiement pour `pac solution import --settings-file`. Dupliquer en settings-dev.json / settings-recette.json / settings-prod.json et renseigner les valeurs propres à chaque environnement. Ne JAMAIS y mettre de clé d'API : les secrets vont dans Azure Key Vault (docs/06 §6.2).",
+
+  "EnvironmentVariables": [
+    {
+      "SchemaName": "dfc_evDocFlow_SiteUrl",
+      "Value": "https://moncabinet.sharepoint.com/sites/CabinetCompta",
+      "$description": "Racine du site SharePoint de l'environnement cible."
+    },
+    {
+      "SchemaName": "dfc_evDocFlow_BibliothequeNom",
+      "Value": "DocumentsComptables",
+      "$description": "Nom interne de la bibliothèque de documents."
+    },
+    {
+      "SchemaName": "dfc_evDocFlow_DossierOutlook",
+      "Value": "Inbox",
+      "$description": "Dossier surveillé par le déclencheur. Un sous-dossier dédié (_A_ARCHIVER) alimenté par une règle Outlook donne un contrôle total sur ce qui entre dans le système."
+    },
+    {
+      "SchemaName": "dfc_evDocFlow_ExtensionsAutorisees",
+      "Value": "pdf;docx;doc;xlsx;xls;csv;txt;xml;png;jpg;jpeg;tiff;bmp;eml;msg;zip",
+      "$description": "Séparateur point-virgule, en minuscules. Élargir la liste ne demande aucun redéploiement."
+    },
+    {
+      "SchemaName": "dfc_evDocFlow_TailleMaxMo",
+      "Value": "45",
+      "$description": "Plafond par fichier. Au-delà, la pièce part en quarantaine avec un message explicite."
+    },
+    {
+      "SchemaName": "dfc_evDocFlow_EmailAlerte",
+      "Value": "moi@moncabinet.fr",
+      "$description": "Destinataire du récapitulatif quotidien et des alertes immédiates."
+    },
+    {
+      "SchemaName": "dfc_evDocFlow_UrlApplication",
+      "Value": "https://apps.powerapps.com/play/e/<env>/a/<app>",
+      "$description": "Lien profond vers l'application, inséré dans les mails d'alerte."
+    },
+    {
+      "SchemaName": "dfc_evDocFlow_UrlDocIntelligence",
+      "Value": "https://docflow-di.cognitiveservices.azure.com",
+      "$description": "Endpoint Azure AI Document Intelligence. Région UE obligatoire."
+    },
+    {
+      "SchemaName": "dfc_evDocFlow_UrlAzureSearch",
+      "Value": "https://docflow-compta.search.windows.net",
+      "$description": "Endpoint du service de recherche."
+    },
+    {
+      "SchemaName": "dfc_evDocFlow_UrlFonctionHash",
+      "Value": "https://docflow-fn.azurewebsites.net/api/sha256?code=<clé de fonction>",
+      "$description": "Azure Function de hachage SHA-256 (docs/03 §3.6, option A). Laisser vide pour retomber sur la clé composite."
+    },
+    {
+      "SchemaName": "dfc_evDocFlow_ActiverOCR",
+      "Value": "true",
+      "$description": "false au palier 0 : les PDF scannés seront alors stockés mais introuvables par leur contenu."
+    },
+    {
+      "SchemaName": "dfc_evDocFlow_ActiverAzureSearch",
+      "Value": "true",
+      "$description": "false bascule le flux de recherche sur le moteur SharePoint natif, sans aucune modification dans Power Apps."
+    },
+    {
+      "SchemaName": "dfc_evDocFlow_ArchiverCorpsMail",
+      "Value": "true",
+      "$description": "Archive le corps des mails dépassant 200 caractères sous forme de .txt indexable."
+    }
+  ],
+
+  "ConnectionReferences": [
+    {
+      "LogicalName": "dfc_sharepointonline",
+      "ConnectionId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline/connections/<id de connexion>",
+      "ConnectorId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline",
+      "$description": "À créer avec le compte de service svc-docflow, jamais avec un compte nominatif."
+    },
+    {
+      "LogicalName": "dfc_office365",
+      "ConnectionId": "/providers/Microsoft.PowerApps/apis/shared_office365/connections/<id de connexion>",
+      "ConnectorId": "/providers/Microsoft.PowerApps/apis/shared_office365"
+    },
+    {
+      "LogicalName": "dfc_office365users",
+      "ConnectionId": "/providers/Microsoft.PowerApps/apis/shared_office365users/connections/<id de connexion>",
+      "ConnectorId": "/providers/Microsoft.PowerApps/apis/shared_office365users"
+    },
+    {
+      "LogicalName": "dfc_keyvault",
+      "ConnectionId": "/providers/Microsoft.PowerApps/apis/shared_keyvault/connections/<id de connexion>",
+      "ConnectorId": "/providers/Microsoft.PowerApps/apis/shared_keyvault",
+      "$description": "Authentification par identité managée de préférence."
+    }
+  ]
+}

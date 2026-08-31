@@ -1,0 +1,319 @@
+{
+  "$comment": "DocFlow Compta — 04-supervision. Planifié 07h30 les jours ouvrés. Récapitulatif des échecs avec lien vers chaque mail à traiter, reprise automatique des indexations manquées, contrôle de cohérence et hygiène du journal. Logique : docs/03 §3.5.",
+  "definition": {
+    "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+    "contentVersion": "1.0.0.0",
+    "parameters": {
+      "$connections": { "type": "Object", "defaultValue": {} },
+      "$authentication": { "type": "SecureObject", "defaultValue": {} }
+    },
+
+    "triggers": {
+      "Tous_les_jours_ouvres_a_07h30": {
+        "type": "Recurrence",
+        "recurrence": {
+          "frequency": "Week",
+          "interval": 1,
+          "schedule": {
+            "weekDays": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"],
+            "hours": ["7"],
+            "minutes": [30]
+          },
+          "timeZone": "Romance Standard Time"
+        }
+      }
+    },
+
+    "actions": {
+
+      "Lire_erreurs_a_reprendre": {
+        "type": "ApiConnection",
+        "runAfter": {},
+        "inputs": {
+          "host": { "connection": { "referenceName": "dfc_sharepointonline" } },
+          "method": "get",
+          "path": "/datasets/@{encodeURIComponent(encodeURIComponent(parameters('evDocFlow_SiteUrl')))}/tables/@{encodeURIComponent(encodeURIComponent('JournalTraitement'))}/items",
+          "queries": {
+            "$filter": "JrnNiveau eq 'Erreur' and JrnStatutReprise eq 'À reprendre'",
+            "$orderby": "JrnDateEvenement desc",
+            "$top": 100
+          }
+        }
+      },
+
+      "Si_des_erreurs": {
+        "$comment": "Aucun mail « tout va bien » : un message quotidien qu'on apprend à ignorer est un message qui masquera la vraie alerte.",
+        "type": "If",
+        "runAfter": { "Lire_erreurs_a_reprendre": ["Succeeded"] },
+        "expression": { "greater": [ "@length(body('Lire_erreurs_a_reprendre')?['value'])", 0 ] },
+        "actions": {
+
+          "Construire_lignes_du_tableau": {
+            "type": "Select",
+            "inputs": {
+              "from": "@body('Lire_erreurs_a_reprendre')?['value']",
+              "select": {
+                "Date": "@{formatDateTime(item()?['JrnDateEvenement'], 'dd/MM/yyyy HH:mm')}",
+                "Fichier": "@{coalesce(item()?['JrnFichier'], '—')}",
+                "Étape": "@{item()?['JrnEtape']}",
+                "Problème": "@{item()?['JrnMessage']}",
+                "Message d'origine": "@{if(empty(item()?['JrnMailWebLink']?['Url']), '—', concat('<a href=\"', item()?['JrnMailWebLink']?['Url'], '\">Ouvrir dans Outlook</a>'))}"
+              }
+            }
+          },
+
+          "Creer_tableau_HTML": {
+            "type": "Table",
+            "runAfter": { "Construire_lignes_du_tableau": ["Succeeded"] },
+            "inputs": { "from": "@body('Construire_lignes_du_tableau')", "format": "HTML" }
+          },
+
+          "Envoyer_le_recapitulatif": {
+            "type": "ApiConnection",
+            "runAfter": { "Creer_tableau_HTML": ["Succeeded"] },
+            "inputs": {
+              "host": { "connection": { "referenceName": "dfc_office365" } },
+              "method": "post",
+              "path": "/v2/Mail",
+              "body": {
+                "To": "@{parameters('evDocFlow_EmailAlerte')}",
+                "Subject": "@{concat('DocFlow — ', length(body('Lire_erreurs_a_reprendre')?['value']), ' document(s) à traiter manuellement')}",
+                "Body": "<div style=\"font-family:Segoe UI,Arial,sans-serif;font-size:14px;color:#1A1A1A\"><p>Bonjour,</p><p><b>@{length(body('Lire_erreurs_a_reprendre')?['value'])}</b> document(s) n'ont pas pu être traités automatiquement. Chaque ligne renvoie vers le message d'origine dans Outlook.</p>@{replace(body('Creer_tableau_HTML'), '<table>', '<table style=\"border-collapse:collapse;width:100%;font-size:13px\" border=\"1\" cellpadding=\"6\">')}<p style=\"margin-top:20px\"><a href=\"@{parameters('evDocFlow_UrlApplication')}\" style=\"background:#0F6CBD;color:#fff;padding:10px 18px;text-decoration:none;border-radius:4px;display:inline-block\">Ouvrir DocFlow Compta</a></p><p style=\"color:#6A6A6A;font-size:12px\">Après traitement, passez la ligne correspondante du journal à « Repris » pour qu'elle disparaisse de ce récapitulatif.</p></div>",
+                "Importance": "Normal"
+              }
+            }
+          }
+        },
+        "else": { "actions": {} }
+      },
+
+      "REPRISE_INDEXATION": {
+        "type": "Scope",
+        "runAfter": { "Si_des_erreurs": ["Succeeded"] },
+        "actions": {
+
+          "Lire_documents_non_indexes": {
+            "type": "ApiConnection",
+            "inputs": {
+              "host": { "connection": { "referenceName": "dfc_sharepointonline" } },
+              "method": "get",
+              "path": "/datasets/@{encodeURIComponent(encodeURIComponent(parameters('evDocFlow_SiteUrl')))}/tables/@{encodeURIComponent(encodeURIComponent(parameters('evDocFlow_BibliothequeNom')))}/items",
+              "queries": {
+                "$filter": "DocIndexEtat ne 'Indexé'",
+                "$orderby": "Created asc",
+                "$top": 200
+              }
+            }
+          },
+
+          "Lire_cle_search": {
+            "type": "ApiConnection",
+            "runAfter": { "Lire_documents_non_indexes": ["Succeeded"] },
+            "inputs": {
+              "host": { "connection": { "referenceName": "dfc_keyvault" } },
+              "method": "get",
+              "path": "/secrets/@{encodeURIComponent('search-key')}/value"
+            },
+            "runtimeConfiguration": { "secureData": { "properties": ["outputs"] } }
+          },
+
+          "Pour_chaque_document_a_reprendre": {
+            "type": "Foreach",
+            "runAfter": { "Lire_cle_search": ["Succeeded"] },
+            "foreach": "@body('Lire_documents_non_indexes')?['value']",
+            "runtimeConfiguration": { "concurrency": { "repetitions": 4 } },
+            "actions": {
+
+              "Reindexer": {
+                "$comment": "Le texte est relu depuis DocTexteExtrait : aucun rappel de Document Intelligence, donc aucun coût d'OCR sur une reprise.",
+                "type": "Http",
+                "inputs": {
+                  "method": "POST",
+                  "uri": "@{parameters('evDocFlow_UrlAzureSearch')}/indexes/documents-compta/docs/index?api-version=2024-07-01",
+                  "headers": {
+                    "Content-Type": "application/json",
+                    "api-key": "@{body('Lire_cle_search')?['value']}"
+                  },
+                  "body": {
+                    "value": [
+                      {
+                        "@search.action": "mergeOrUpload",
+                        "id": "@{coalesce(item()?['DocHash'], concat('spitem-', string(item()?['ID'])))}",
+                        "nomFichier": "@{item()?['FileLeafRef']}",
+                        "contenu": "@{coalesce(item()?['DocTexteExtrait'], '')}",
+                        "mailObjet": "@{coalesce(item()?['MailObjet'], '')}",
+                        "mailCorps": "@{coalesce(item()?['MailCorpsTexte'], '')}",
+                        "expediteurAdresse": "@{coalesce(item()?['MailExpediteurAdresse'], '')}",
+                        "expediteurNom": "@{coalesce(item()?['MailExpediteurNom'], '')}",
+                        "client": "@{coalesce(item()?['DocClientTexte'], '_NON CLASSE')}",
+                        "typeDocument": "@{coalesce(item()?['DocTypeDocument']?['Value'], 'Non déterminé')}",
+                        "extension": "@{coalesce(item()?['DocExtension'], '')}",
+                        "annee": "@{int(coalesce(item()?['DocAnnee'], 0))}",
+                        "dateReception": "@{item()?['MailDateReception']}",
+                        "itemId": "@{string(item()?['ID'])}",
+                        "mailWebLink": "@{coalesce(item()?['MailWebLink']?['Url'], '')}"
+                      }
+                    ]
+                  }
+                },
+                "retryPolicy": { "type": "exponential", "count": 3, "interval": "PT10S" }
+              },
+
+              "Marquer_indexe": {
+                "type": "ApiConnection",
+                "runAfter": { "Reindexer": ["Succeeded"] },
+                "inputs": {
+                  "host": { "connection": { "referenceName": "dfc_sharepointonline" } },
+                  "method": "patch",
+                  "path": "/datasets/@{encodeURIComponent(encodeURIComponent(parameters('evDocFlow_SiteUrl')))}/tables/@{encodeURIComponent(encodeURIComponent(parameters('evDocFlow_BibliothequeNom')))}/items/@{encodeURIComponent(string(item()?['ID']))}",
+                  "body": {
+                    "DocIndexEtat": { "Value": "Indexé" },
+                    "DocIndexDate": "@{utcNow()}"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+
+      "COHERENCE": {
+        "$comment": "Un flux suspendu par la plateforme après 90 jours d'échecs se découvre autrement trois mois plus tard, avec 4 000 mails non traités. Ce contrôle est le garde-fou.",
+        "type": "Scope",
+        "runAfter": { "REPRISE_INDEXATION": ["Succeeded", "Failed"] },
+        "actions": {
+
+          "Compter_documents_recents": {
+            "type": "ApiConnection",
+            "inputs": {
+              "host": { "connection": { "referenceName": "dfc_sharepointonline" } },
+              "method": "get",
+              "path": "/datasets/@{encodeURIComponent(encodeURIComponent(parameters('evDocFlow_SiteUrl')))}/tables/@{encodeURIComponent(encodeURIComponent(parameters('evDocFlow_BibliothequeNom')))}/items",
+              "queries": {
+                "$filter": "MailDateReception ge '@{addDays(utcNow(), -7, 'yyyy-MM-dd')}'",
+                "$top": 5000
+              }
+            }
+          },
+
+          "Si_aucun_document_depuis_7_jours": {
+            "type": "If",
+            "runAfter": { "Compter_documents_recents": ["Succeeded"] },
+            "expression": { "equals": [ "@length(body('Compter_documents_recents')?['value'])", 0 ] },
+            "actions": {
+              "Alerter_silence_anormal": {
+                "type": "ApiConnection",
+                "inputs": {
+                  "host": { "connection": { "referenceName": "dfc_office365" } },
+                  "method": "post",
+                  "path": "/v2/Mail",
+                  "body": {
+                    "To": "@{parameters('evDocFlow_EmailAlerte')}",
+                    "Subject": "DocFlow — aucun document capté depuis 7 jours",
+                    "Body": "<div style=\"font-family:Segoe UI,Arial,sans-serif\"><p><b>Aucun document n'a été capté depuis 7 jours.</b></p><p>À vérifier, dans cet ordre :</p><ol><li>le flux <code>01-ingestion-mail</code> est-il toujours activé ? (Power Automate désactive un flux après 90 jours d'échecs consécutifs)</li><li>les connexions Outlook et SharePoint sont-elles valides ?</li><li>la règle Outlook qui alimente le dossier surveillé fonctionne-t-elle encore ?</li><li>le quota de runs Power Automate est-il atteint ?</li></ol><p style=\"color:#6A6A6A;font-size:12px\">Aucun mail n'est perdu : ils sont toujours dans Outlook et peuvent être rejoués via l'import historique.</p></div>",
+                    "Importance": "High"
+                  }
+                }
+              }
+            },
+            "else": { "actions": {} }
+          }
+        }
+      },
+
+      "HYGIENE": {
+        "type": "Scope",
+        "runAfter": { "COHERENCE": ["Succeeded", "Failed"] },
+        "actions": {
+
+          "Lire_journal_info_ancien": {
+            "type": "ApiConnection",
+            "inputs": {
+              "host": { "connection": { "referenceName": "dfc_sharepointonline" } },
+              "method": "get",
+              "path": "/datasets/@{encodeURIComponent(encodeURIComponent(parameters('evDocFlow_SiteUrl')))}/tables/@{encodeURIComponent(encodeURIComponent('JournalTraitement'))}/items",
+              "queries": {
+                "$filter": "JrnNiveau eq 'Info' and JrnDateEvenement lt '@{addDays(utcNow(), -90, 'yyyy-MM-dd')}'",
+                "$top": 500
+              }
+            }
+          },
+
+          "Purger_journal": {
+            "type": "Foreach",
+            "runAfter": { "Lire_journal_info_ancien": ["Succeeded"] },
+            "foreach": "@body('Lire_journal_info_ancien')?['value']",
+            "runtimeConfiguration": { "concurrency": { "repetitions": 8 } },
+            "actions": {
+              "Supprimer_ligne_journal": {
+                "type": "ApiConnection",
+                "inputs": {
+                  "host": { "connection": { "referenceName": "dfc_sharepointonline" } },
+                  "method": "delete",
+                  "path": "/datasets/@{encodeURIComponent(encodeURIComponent(parameters('evDocFlow_SiteUrl')))}/tables/@{encodeURIComponent(encodeURIComponent('JournalTraitement'))}/items/@{encodeURIComponent(string(item()?['ID']))}"
+                }
+              }
+            }
+          },
+
+          "Lire_documents_echus": {
+            "$comment": "Rapport, jamais suppression : une durée mal paramétrée détruirait silencieusement dix ans d'archives, et la corbeille ne retient que 93 jours (docs/06 §6.4).",
+            "type": "ApiConnection",
+            "runAfter": { "Purger_journal": ["Succeeded"] },
+            "inputs": {
+              "host": { "connection": { "referenceName": "dfc_sharepointonline" } },
+              "method": "get",
+              "path": "/datasets/@{encodeURIComponent(encodeURIComponent(parameters('evDocFlow_SiteUrl')))}/tables/@{encodeURIComponent(encodeURIComponent(parameters('evDocFlow_BibliothequeNom')))}/items",
+              "queries": {
+                "$filter": "DocDatePurge lt '@{utcNow('yyyy-MM-dd')}'",
+                "$top": 100
+              }
+            }
+          },
+
+          "Si_premier_du_mois_et_documents_echus": {
+            "type": "If",
+            "runAfter": { "Lire_documents_echus": ["Succeeded"] },
+            "expression": {
+              "and": [
+                { "equals": [ "@dayOfMonth(utcNow())", 1 ] },
+                { "greater": [ "@length(body('Lire_documents_echus')?['value'])", 0 ] }
+              ]
+            },
+            "actions": {
+              "Envoyer_rapport_retention": {
+                "type": "ApiConnection",
+                "inputs": {
+                  "host": { "connection": { "referenceName": "dfc_office365" } },
+                  "method": "post",
+                  "path": "/v2/Mail",
+                  "body": {
+                    "To": "@{parameters('evDocFlow_EmailAlerte')}",
+                    "Subject": "@{concat('DocFlow — ', length(body('Lire_documents_echus')?['value']), ' document(s) arrivés à échéance de conservation')}",
+                    "Body": "<div style=\"font-family:Segoe UI,Arial,sans-serif\"><p><b>@{length(body('Lire_documents_echus')?['value'])}</b> document(s) ont dépassé leur date de purge.</p><p>Aucune suppression n'a été effectuée : la décision vous revient. Vérifiez qu'aucun contrôle ni litige en cours ne s'y oppose avant de purger.</p><p style=\"color:#6A6A6A;font-size:12px\">Rappel : la suppression complète comporte trois étapes — SharePoint, index de recherche, corbeille de second niveau.</p></div>",
+                    "Importance": "Normal"
+                  }
+                }
+              }
+            },
+            "else": { "actions": {} }
+          }
+        }
+      },
+
+      "Mettre_a_jour_compteur_anomalies": {
+        "$comment": "Compteur pré-calculé, lu par Power Apps. Recalculer côté client une agrégation non délégable donnerait un compte tronqué à 2 000 (docs/05 §5.3).",
+        "type": "ApiConnection",
+        "runAfter": { "HYGIENE": ["Succeeded", "Failed"] },
+        "inputs": {
+          "host": { "connection": { "referenceName": "dfc_sharepointonline" } },
+          "method": "patch",
+          "path": "/datasets/@{encodeURIComponent(encodeURIComponent(parameters('evDocFlow_SiteUrl')))}/tables/@{encodeURIComponent(encodeURIComponent('ParametresApplication'))}/items/1",
+          "body": { "ParValeur": "@{string(length(body('Lire_erreurs_a_reprendre')?['value']))}" }
+        }
+      }
+    },
+
+    "outputs": {}
+  }
+}

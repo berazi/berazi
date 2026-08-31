@@ -1,0 +1,68 @@
+{
+  "name": "sk-docflow-ocr",
+  "description": "Variante pull (annexe) — OCR + fusion du texte natif et du texte océrisé, puis découpage.",
+  "cognitiveServices": {
+    "@odata.type": "#Microsoft.Azure.Search.CognitiveServicesByKey",
+    "description": "Clé multi-service Azure AI — région identique à celle du service de recherche",
+    "key": "<AI_SERVICES_KEY>"
+  },
+  "skills": [
+    {
+      "@odata.type": "#Microsoft.Skills.Vision.OcrSkill",
+      "name": "ocr",
+      "description": "Océrise les images normalisées extraites du document",
+      "context": "/document/normalized_images/*",
+      "defaultLanguageCode": "fr",
+      "detectOrientation": true,
+      "inputs": [
+        { "name": "image", "source": "/document/normalized_images/*" }
+      ],
+      "outputs": [
+        { "name": "text", "targetName": "texteOcr" }
+      ]
+    },
+    {
+      "@odata.type": "#Microsoft.Skills.Text.MergeSkill",
+      "name": "fusion",
+      "description": "Réinsère le texte océrisé à l'emplacement des images dans le texte natif",
+      "context": "/document",
+      "insertPreTag": " ",
+      "insertPostTag": " ",
+      "inputs": [
+        { "name": "text", "source": "/document/content" },
+        { "name": "itemsToInsert", "source": "/document/normalized_images/*/texteOcr" },
+        { "name": "offsets", "source": "/document/normalized_images/*/contentOffset" }
+      ],
+      "outputs": [
+        { "name": "mergedText", "targetName": "texteFusionne" }
+      ]
+    },
+    {
+      "@odata.type": "#Microsoft.Skills.Text.LanguageDetectionSkill",
+      "name": "langue",
+      "context": "/document",
+      "inputs": [
+        { "name": "text", "source": "/document/texteFusionne" }
+      ],
+      "outputs": [
+        { "name": "languageCode", "targetName": "langue" }
+      ]
+    },
+    {
+      "@odata.type": "#Microsoft.Skills.Text.EntityRecognitionSkill",
+      "name": "entites",
+      "description": "Organisations citées dans le document — alimente le champ tags",
+      "context": "/document",
+      "categories": ["Organization"],
+      "defaultLanguageCode": "fr",
+      "minimumPrecision": 0.7,
+      "inputs": [
+        { "name": "text", "source": "/document/texteFusionne" },
+        { "name": "languageCode", "source": "/document/langue" }
+      ],
+      "outputs": [
+        { "name": "organizations", "targetName": "organisations" }
+      ]
+    }
+  ]
+}

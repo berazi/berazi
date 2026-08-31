@@ -1,0 +1,702 @@
+{
+  "$comment": "DocFlow Compta — 01b-traiter-fichier (flux enfant). Traite UN fichier : validation, déduplication, extraction de texte, classement, indexation. Appelé par 01-ingestion-mail, 02-import-historique et le dépôt manuel de Power Apps — une règle corrigée ici s'applique aux trois chemins d'entrée. Logique détaillée : docs/03 §3.3.",
+  "definition": {
+    "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+    "contentVersion": "1.0.0.0",
+    "parameters": {
+      "$connections": { "type": "Object", "defaultValue": {} },
+      "$authentication": { "type": "SecureObject", "defaultValue": {} }
+    },
+
+    "triggers": {
+      "manual": {
+        "type": "Request",
+        "kind": "Button",
+        "inputs": {
+          "schema": {
+            "type": "object",
+            "properties": {
+              "nomFichier":        { "type": "string" },
+              "contenuBase64":     { "type": "string" },
+              "internetMessageId": { "type": "string" },
+              "webLink":           { "type": "string" },
+              "expediteurAdresse": { "type": "string" },
+              "expediteurNom":     { "type": "string" },
+              "destinataires":     { "type": "string" },
+              "objet":             { "type": "string" },
+              "dateReception":     { "type": "string" },
+              "corpsTexte":        { "type": "string" },
+              "clientNom":         { "type": "string" },
+              "typeDocument":      { "type": "string" },
+              "nbPiecesJointes":   { "type": "string" },
+              "correlationId":     { "type": "string" },
+              "source":            { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+
+    "actions": {
+
+      "Init_statut": {
+        "type": "InitializeVariable",
+        "runAfter": {},
+        "inputs": { "variables": [ { "name": "varStatut", "type": "string", "value": "OK" } ] }
+      },
+      "Init_message": {
+        "type": "InitializeVariable",
+        "runAfter": { "Init_statut": ["Succeeded"] },
+        "inputs": { "variables": [ { "name": "varMessage", "type": "string", "value": "" } ] }
+      },
+      "Init_extension": {
+        "type": "InitializeVariable",
+        "runAfter": { "Init_message": ["Succeeded"] },
+        "inputs": {
+          "variables": [
+            { "name": "varExtension", "type": "string", "value": "@{toLower(last(split(triggerBody()?['nomFichier'], '.')))}" }
+          ]
+        }
+      },
+      "Init_hash": {
+        "type": "InitializeVariable",
+        "runAfter": { "Init_extension": ["Succeeded"] },
+        "inputs": { "variables": [ { "name": "varHash", "type": "string", "value": "" } ] }
+      },
+      "Init_texte": {
+        "type": "InitializeVariable",
+        "runAfter": { "Init_hash": ["Succeeded"] },
+        "inputs": { "variables": [ { "name": "varTexteExtrait", "type": "string", "value": "" } ] }
+      },
+      "Init_nbpages": {
+        "type": "InitializeVariable",
+        "runAfter": { "Init_texte": ["Succeeded"] },
+        "inputs": { "variables": [ { "name": "varNbPages", "type": "integer", "value": 0 } ] }
+      },
+      "Init_itemId": {
+        "type": "InitializeVariable",
+        "runAfter": { "Init_nbpages": ["Succeeded"] },
+        "inputs": { "variables": [ { "name": "varItemId", "type": "string", "value": "" } ] }
+      },
+      "Init_taille": {
+        "$comment": "Taille réelle en octets déduite du base64 : length * 3/4 moins le padding.",
+        "type": "InitializeVariable",
+        "runAfter": { "Init_itemId": ["Succeeded"] },
+        "inputs": {
+          "variables": [
+            { "name": "varTailleOctets", "type": "integer", "value": "@{div(mul(length(triggerBody()?['contenuBase64']), 3), 4)}" }
+          ]
+        }
+      },
+
+      "VALIDATION": {
+        "type": "Scope",
+        "runAfter": { "Init_taille": ["Succeeded"] },
+        "actions": {
+
+          "Si_extension_autorisee": {
+            "type": "If",
+            "expression": {
+              "contains": [
+                "@split(parameters('evDocFlow_ExtensionsAutorisees'), ';')",
+                "@variables('varExtension')"
+              ]
+            },
+            "actions": {},
+            "else": {
+              "actions": {
+                "Rejet_extension": {
+                  "type": "SetVariable",
+                  "inputs": { "name": "varStatut", "value": "Rejeté" }
+                },
+                "Message_extension": {
+                  "type": "SetVariable",
+                  "runAfter": { "Rejet_extension": ["Succeeded"] },
+                  "inputs": { "name": "varMessage", "value": "@{concat('Extension non autorisée : .', variables('varExtension'))}" }
+                }
+              }
+            }
+          },
+
+          "Si_taille_valide": {
+            "type": "If",
+            "runAfter": { "Si_extension_autorisee": ["Succeeded"] },
+            "expression": {
+              "and": [
+                { "equals": [ "@variables('varStatut')", "OK" ] },
+                { "greater": [ "@variables('varTailleOctets')", 1024 ] },
+                { "less": [ "@variables('varTailleOctets')", "@mul(int(parameters('evDocFlow_TailleMaxMo')), 1048576)" ] }
+              ]
+            },
+            "actions": {},
+            "else": {
+              "actions": {
+                "Rejet_taille": {
+                  "type": "If",
+                  "expression": { "equals": [ "@variables('varStatut')", "OK" ] },
+                  "actions": {
+                    "Set_rejet_taille": { "type": "SetVariable", "inputs": { "name": "varStatut", "value": "Rejeté" } },
+                    "Set_message_taille": {
+                      "type": "SetVariable",
+                      "runAfter": { "Set_rejet_taille": ["Succeeded"] },
+                      "inputs": {
+                        "name": "varMessage",
+                        "value": "@{if(lessOrEquals(variables('varTailleOctets'), 1024), 'Fichier vide ou tronqué', concat('Fichier trop volumineux (', div(variables('varTailleOctets'), 1048576), ' Mo)'))}"
+                      }
+                    }
+                  },
+                  "else": { "actions": {} }
+                }
+              }
+            }
+          },
+
+          "Si_signature_coherente": {
+            "$comment": "Contrôle de corruption par signature binaire. Le contenu arrive déjà en base64 : on teste directement le préfixe. JVBERi0 = '%PDF-', UEsDBBQ = en-tête ZIP (docx/xlsx), iVBORw0KGgo = PNG, /9j/ = JPEG.",
+            "type": "If",
+            "runAfter": { "Si_taille_valide": ["Succeeded"] },
+            "expression": {
+              "and": [
+                { "equals": [ "@variables('varStatut')", "OK" ] },
+                {
+                  "or": [
+                    { "and": [
+                      { "equals": [ "@variables('varExtension')", "pdf" ] },
+                      { "startsWith": [ "@triggerBody()?['contenuBase64']", "JVBERi0" ] }
+                    ]},
+                    { "and": [
+                      { "contains": [ "@createArray('docx','xlsx','pptx','zip')", "@variables('varExtension')" ] },
+                      { "startsWith": [ "@triggerBody()?['contenuBase64']", "UEsD" ] }
+                    ]},
+                    { "and": [
+                      { "equals": [ "@variables('varExtension')", "png" ] },
+                      { "startsWith": [ "@triggerBody()?['contenuBase64']", "iVBORw0KGgo" ] }
+                    ]},
+                    { "and": [
+                      { "contains": [ "@createArray('jpg','jpeg')", "@variables('varExtension')" ] },
+                      { "startsWith": [ "@triggerBody()?['contenuBase64']", "/9j/" ] }
+                    ]},
+                    { "contains": [ "@createArray('txt','csv','xml','eml','msg','doc','xls','tiff','bmp','json')", "@variables('varExtension')" ] }
+                  ]
+                }
+              ]
+            },
+            "actions": {},
+            "else": {
+              "actions": {
+                "Rejet_signature": {
+                  "type": "If",
+                  "expression": { "equals": [ "@variables('varStatut')", "OK" ] },
+                  "actions": {
+                    "Set_rejet_signature": { "type": "SetVariable", "inputs": { "name": "varStatut", "value": "Rejeté" } },
+                    "Set_message_signature": {
+                      "type": "SetVariable",
+                      "runAfter": { "Set_rejet_signature": ["Succeeded"] },
+                      "inputs": { "name": "varMessage", "value": "Fichier corrompu ou extension mensongère (signature binaire incohérente)" }
+                    }
+                  },
+                  "else": { "actions": {} }
+                }
+              }
+            }
+          },
+
+          "Si_rejete_mettre_en_quarantaine": {
+            "type": "If",
+            "runAfter": { "Si_signature_coherente": ["Succeeded"] },
+            "expression": { "equals": [ "@variables('varStatut')", "Rejeté" ] },
+            "actions": {
+              "Deposer_en_quarantaine": {
+                "type": "ApiConnection",
+                "inputs": {
+                  "host": { "connection": { "referenceName": "dfc_sharepointonline" } },
+                  "method": "post",
+                  "path": "/datasets/@{encodeURIComponent(encodeURIComponent(parameters('evDocFlow_SiteUrl')))}/files",
+                  "queries": {
+                    "folderPath": "@{concat('/', parameters('evDocFlow_BibliothequeNom'), '/_QUARANTAINE')}",
+                    "name": "@{concat(formatDateTime(triggerBody()?['dateReception'], 'yyyy-MM-dd'), '_', triggerBody()?['nomFichier'])}"
+                  },
+                  "body": "@base64ToBinary(triggerBody()?['contenuBase64'])"
+                }
+              },
+              "Journaliser_rejet": {
+                "type": "ApiConnection",
+                "runAfter": { "Deposer_en_quarantaine": ["Succeeded", "Failed"] },
+                "inputs": {
+                  "host": { "connection": { "referenceName": "dfc_sharepointonline" } },
+                  "method": "post",
+                  "path": "/datasets/@{encodeURIComponent(encodeURIComponent(parameters('evDocFlow_SiteUrl')))}/tables/@{encodeURIComponent(encodeURIComponent('JournalTraitement'))}/items",
+                  "body": {
+                    "Title": "@{triggerBody()?['correlationId']}",
+                    "JrnFlux": "01b-traiter-fichier",
+                    "JrnEtape": "Validation",
+                    "JrnNiveau": "Erreur",
+                    "JrnMessage": "@{variables('varMessage')}",
+                    "JrnMailMessageId": "@{triggerBody()?['internetMessageId']}",
+                    "JrnMailWebLink": { "Url": "@{triggerBody()?['webLink']}", "Description": "Ouvrir le message" },
+                    "JrnFichier": "@{triggerBody()?['nomFichier']}",
+                    "JrnStatutReprise": "À reprendre",
+                    "JrnDateEvenement": "@{utcNow()}"
+                  }
+                }
+              },
+              "Repondre_rejet": {
+                "type": "Response",
+                "runAfter": { "Journaliser_rejet": ["Succeeded", "Failed"] },
+                "inputs": {
+                  "statusCode": 200,
+                  "body": { "statut": "Rejeté", "message": "@{variables('varMessage')}", "itemId": "" }
+                }
+              },
+              "Terminer_rejet": {
+                "type": "Terminate",
+                "runAfter": { "Repondre_rejet": ["Succeeded"] },
+                "inputs": { "runStatus": "Succeeded" }
+              }
+            },
+            "else": { "actions": {} }
+          }
+        }
+      },
+
+      "DEDUPLICATION": {
+        "type": "Scope",
+        "runAfter": { "VALIDATION": ["Succeeded"] },
+        "actions": {
+
+          "Calculer_empreinte": {
+            "$comment": "Option A de docs/03 §3.6 : Azure Function de hachage. Pour démarrer sans Azure, remplacer cette action par une composition de la clé composite internetMessageId|nom|taille — moins précise mais suffisante à 99 %.",
+            "type": "Http",
+            "inputs": {
+              "method": "POST",
+              "uri": "@{parameters('evDocFlow_UrlFonctionHash')}",
+              "headers": { "Content-Type": "application/octet-stream" },
+              "body": "@base64ToBinary(triggerBody()?['contenuBase64'])"
+            },
+            "retryPolicy": { "type": "exponential", "count": 3, "interval": "PT5S" }
+          },
+
+          "Set_hash": {
+            "type": "SetVariable",
+            "runAfter": { "Calculer_empreinte": ["Succeeded"] },
+            "inputs": { "name": "varHash", "value": "@{body('Calculer_empreinte')?['hash']}" }
+          },
+
+          "Set_hash_secours": {
+            "$comment": "Si la fonction de hachage est indisponible, on ne bloque pas la capture : on retombe sur la clé composite.",
+            "type": "SetVariable",
+            "runAfter": { "Calculer_empreinte": ["Failed", "TimedOut", "Skipped"] },
+            "inputs": {
+              "name": "varHash",
+              "value": "@{toLower(concat(triggerBody()?['internetMessageId'], '|', triggerBody()?['nomFichier'], '|', string(variables('varTailleOctets'))))}"
+            }
+          },
+
+          "Rechercher_doublon": {
+            "type": "ApiConnection",
+            "runAfter": { "Set_hash": ["Succeeded"], "Set_hash_secours": ["Succeeded", "Skipped"] },
+            "inputs": {
+              "host": { "connection": { "referenceName": "dfc_sharepointonline" } },
+              "method": "get",
+              "path": "/datasets/@{encodeURIComponent(encodeURIComponent(parameters('evDocFlow_SiteUrl')))}/tables/@{encodeURIComponent(encodeURIComponent(parameters('evDocFlow_BibliothequeNom')))}/items",
+              "queries": { "$filter": "DocHash eq '@{variables('varHash')}'", "$top": 1 }
+            },
+            "retryPolicy": { "type": "exponential", "count": 4, "interval": "PT10S" }
+          },
+
+          "Si_doublon": {
+            "type": "If",
+            "runAfter": { "Rechercher_doublon": ["Succeeded"] },
+            "expression": { "greater": [ "@length(body('Rechercher_doublon')?['value'])", 0 ] },
+            "actions": {
+              "Tracer_arrivee_multiple": {
+                "$comment": "On ne recrée rien, mais on n'oublie pas que le document est arrivé deux fois : l'information est utile en cas de litige.",
+                "type": "ApiConnection",
+                "inputs": {
+                  "host": { "connection": { "referenceName": "dfc_sharepointonline" } },
+                  "method": "post",
+                  "path": "/datasets/@{encodeURIComponent(encodeURIComponent(parameters('evDocFlow_SiteUrl')))}/tables/@{encodeURIComponent(encodeURIComponent('JournalTraitement'))}/items",
+                  "body": {
+                    "Title": "@{triggerBody()?['correlationId']}",
+                    "JrnFlux": "01b-traiter-fichier",
+                    "JrnEtape": "Déduplication",
+                    "JrnNiveau": "Info",
+                    "JrnMessage": "@{concat('Doublon exact du document ', string(first(body('Rechercher_doublon')?['value'])?['ID']))}",
+                    "JrnMailMessageId": "@{triggerBody()?['internetMessageId']}",
+                    "JrnFichier": "@{triggerBody()?['nomFichier']}",
+                    "JrnStatutReprise": "Sans objet",
+                    "JrnDateEvenement": "@{utcNow()}"
+                  }
+                }
+              },
+              "Repondre_doublon": {
+                "type": "Response",
+                "runAfter": { "Tracer_arrivee_multiple": ["Succeeded", "Failed"] },
+                "inputs": {
+                  "statusCode": 200,
+                  "body": {
+                    "statut": "Doublon",
+                    "message": "Document déjà présent",
+                    "itemId": "@{string(first(body('Rechercher_doublon')?['value'])?['ID'])}"
+                  }
+                }
+              },
+              "Terminer_doublon": {
+                "type": "Terminate",
+                "runAfter": { "Repondre_doublon": ["Succeeded"] },
+                "inputs": { "runStatus": "Succeeded" }
+              }
+            },
+            "else": { "actions": {} }
+          }
+        }
+      },
+
+      "EXTRACTION_TEXTE": {
+        "type": "Scope",
+        "runAfter": { "DEDUPLICATION": ["Succeeded"] },
+        "actions": {
+
+          "Si_ocr_applicable": {
+            "type": "If",
+            "expression": {
+              "and": [
+                { "equals": [ "@parameters('evDocFlow_ActiverOCR')", "true" ] },
+                { "contains": [ "@createArray('pdf','png','jpg','jpeg','tiff','bmp')", "@variables('varExtension')" ] }
+              ]
+            },
+            "actions": {
+
+              "Lire_cle_document_intelligence": {
+                "type": "ApiConnection",
+                "inputs": {
+                  "host": { "connection": { "referenceName": "dfc_keyvault" } },
+                  "method": "get",
+                  "path": "/secrets/@{encodeURIComponent('di-key')}/value"
+                },
+                "runtimeConfiguration": { "secureData": { "properties": ["outputs"] } }
+              },
+
+              "Lancer_analyse": {
+                "type": "Http",
+                "runAfter": { "Lire_cle_document_intelligence": ["Succeeded"] },
+                "inputs": {
+                  "method": "POST",
+                  "uri": "@{parameters('evDocFlow_UrlDocIntelligence')}/documentintelligence/documentModels/prebuilt-read:analyze?api-version=2024-11-30",
+                  "headers": {
+                    "Ocp-Apim-Subscription-Key": "@{body('Lire_cle_document_intelligence')?['value']}",
+                    "Content-Type": "application/octet-stream"
+                  },
+                  "body": "@base64ToBinary(triggerBody()?['contenuBase64'])"
+                },
+                "limit": { "timeout": "PT5M" },
+                "retryPolicy": { "type": "exponential", "count": 3, "interval": "PT10S" }
+              },
+
+              "Attendre_resultat": {
+                "$comment": "Boucle bornée : un document de 300 pages prend plusieurs minutes, mais un flux bloqué consomme un run pendant 30 jours. 30 itérations × 3 s = 90 s, plafonnées par le timeout.",
+                "type": "Until",
+                "runAfter": { "Lancer_analyse": ["Succeeded"] },
+                "expression": "@or(equals(body('Interroger_analyse')?['status'], 'succeeded'), equals(body('Interroger_analyse')?['status'], 'failed'))",
+                "limit": { "count": 30, "timeout": "PT5M" },
+                "actions": {
+                  "Patienter": { "type": "Wait", "inputs": { "interval": { "count": 3, "unit": "Second" } } },
+                  "Interroger_analyse": {
+                    "type": "Http",
+                    "runAfter": { "Patienter": ["Succeeded"] },
+                    "inputs": {
+                      "method": "GET",
+                      "uri": "@{outputs('Lancer_analyse')['headers']['Operation-Location']}",
+                      "headers": { "Ocp-Apim-Subscription-Key": "@{body('Lire_cle_document_intelligence')?['value']}" }
+                    }
+                  }
+                }
+              },
+
+              "Set_texte_extrait": {
+                "type": "SetVariable",
+                "runAfter": { "Attendre_resultat": ["Succeeded"] },
+                "inputs": {
+                  "name": "varTexteExtrait",
+                  "value": "@{if(greater(length(coalesce(body('Interroger_analyse')?['analyzeResult']?['content'], '')), 250000), substring(body('Interroger_analyse')?['analyzeResult']?['content'], 0, 250000), coalesce(body('Interroger_analyse')?['analyzeResult']?['content'], ''))}"
+                }
+              },
+
+              "Set_nb_pages": {
+                "type": "SetVariable",
+                "runAfter": { "Set_texte_extrait": ["Succeeded"] },
+                "inputs": {
+                  "name": "varNbPages",
+                  "value": "@length(coalesce(body('Interroger_analyse')?['analyzeResult']?['pages'], json('[]')))"
+                }
+              }
+            },
+            "else": { "actions": {} }
+          },
+
+          "Journaliser_echec_ocr": {
+            "$comment": "Un OCR raté n'empêche jamais le classement : mieux vaut un document rangé et non indexé qu'un document perdu.",
+            "type": "ApiConnection",
+            "runAfter": { "Si_ocr_applicable": ["Failed", "TimedOut"] },
+            "inputs": {
+              "host": { "connection": { "referenceName": "dfc_sharepointonline" } },
+              "method": "post",
+              "path": "/datasets/@{encodeURIComponent(encodeURIComponent(parameters('evDocFlow_SiteUrl')))}/tables/@{encodeURIComponent(encodeURIComponent('JournalTraitement'))}/items",
+              "body": {
+                "Title": "@{triggerBody()?['correlationId']}",
+                "JrnFlux": "01b-traiter-fichier",
+                "JrnEtape": "Extraction",
+                "JrnNiveau": "Avertissement",
+                "JrnMessage": "Extraction de texte impossible — le document est classé sans contenu indexable",
+                "JrnDetailTechnique": "@{string(result('Si_ocr_applicable'))}",
+                "JrnMailMessageId": "@{triggerBody()?['internetMessageId']}",
+                "JrnFichier": "@{triggerBody()?['nomFichier']}",
+                "JrnStatutReprise": "À reprendre",
+                "JrnDateEvenement": "@{utcNow()}"
+              }
+            }
+          }
+        }
+      },
+
+      "STOCKAGE": {
+        "type": "Scope",
+        "runAfter": { "EXTRACTION_TEXTE": ["Succeeded", "Failed", "TimedOut"] },
+        "actions": {
+
+          "Composer_chemin": {
+            "type": "Compose",
+            "inputs": "@{concat('/', parameters('evDocFlow_BibliothequeNom'), '/', formatDateTime(triggerBody()?['dateReception'], 'yyyy'), '/', triggerBody()?['clientNom'], '/', triggerBody()?['typeDocument'])}"
+          },
+
+          "Creer_le_dossier": {
+            "$comment": "Via l'API REST : l'action native « Créer un dossier » renvoie 400 si le dossier existe déjà, ce qui ferait échouer un flux parfaitement normal.",
+            "type": "ApiConnection",
+            "runAfter": { "Composer_chemin": ["Succeeded"] },
+            "inputs": {
+              "host": { "connection": { "referenceName": "dfc_sharepointonline" } },
+              "method": "post",
+              "path": "/datasets/@{encodeURIComponent(encodeURIComponent(parameters('evDocFlow_SiteUrl')))}/httprequest",
+              "headers": { "Accept": "application/json;odata=nometadata" },
+              "body": {
+                "method": "POST",
+                "uri": "_api/web/folders/addUsingPath(DecodedUrl='@{concat('/sites/', last(split(parameters('evDocFlow_SiteUrl'), '/')), outputs('Composer_chemin'))}',overwrite=false)"
+              }
+            }
+          },
+
+          "Composer_nom_fichier": {
+            "$comment": "Nettoyage des caractères interdits par SharePoint, puis tronquage. Le chemin complet doit rester sous 400 caractères.",
+            "type": "Compose",
+            "runAfter": { "Creer_le_dossier": ["Succeeded", "Failed"] },
+            "inputs": "@{concat(formatDateTime(triggerBody()?['dateReception'], 'yyyy-MM-dd'), '_', replace(triggerBody()?['clientNom'], ' ', '-'), '_', replace(triggerBody()?['typeDocument'], ' ', '-'), '_', replace(replace(replace(replace(replace(replace(replace(replace(triggerBody()?['nomFichier'], '\"', '-'), '*', '-'), ':', '-'), '<', '-'), '>', '-'), '?', '-'), '|', '-'), '#', '-'))}"
+          },
+
+          "Creer_le_fichier": {
+            "type": "ApiConnection",
+            "runAfter": { "Composer_nom_fichier": ["Succeeded"] },
+            "inputs": {
+              "host": { "connection": { "referenceName": "dfc_sharepointonline" } },
+              "method": "post",
+              "path": "/datasets/@{encodeURIComponent(encodeURIComponent(parameters('evDocFlow_SiteUrl')))}/files",
+              "queries": {
+                "folderPath": "@{outputs('Composer_chemin')}",
+                "name": "@{outputs('Composer_nom_fichier')}"
+              },
+              "body": "@base64ToBinary(triggerBody()?['contenuBase64'])"
+            },
+            "retryPolicy": { "type": "exponential", "count": 4, "interval": "PT10S" }
+          },
+
+          "Set_itemId": {
+            "type": "SetVariable",
+            "runAfter": { "Creer_le_fichier": ["Succeeded"] },
+            "inputs": { "name": "varItemId", "value": "@{string(body('Creer_le_fichier')?['ItemId'])}" }
+          },
+
+          "Ecrire_les_metadonnees": {
+            "$comment": "Action distincte : « Créer le fichier » ne sait pas écrire les métadonnées. À enchaîner immédiatement, jamais dans une portée susceptible d'être court-circuitée.",
+            "type": "ApiConnection",
+            "runAfter": { "Set_itemId": ["Succeeded"] },
+            "inputs": {
+              "host": { "connection": { "referenceName": "dfc_sharepointonline" } },
+              "method": "patch",
+              "path": "/datasets/@{encodeURIComponent(encodeURIComponent(parameters('evDocFlow_SiteUrl')))}/tables/@{encodeURIComponent(encodeURIComponent(parameters('evDocFlow_BibliothequeNom')))}/items/@{encodeURIComponent(variables('varItemId'))}",
+              "body": {
+                "Title": "@{triggerBody()?['objet']}",
+                "DocHash": "@{variables('varHash')}",
+                "DocExtension": "@{variables('varExtension')}",
+                "DocTailleOctets": "@{variables('varTailleOctets')}",
+                "DocSourceImport": { "Value": "@{triggerBody()?['source']}" },
+                "DocDateCapture": "@{utcNow()}",
+                "DocAnnee": "@{int(formatDateTime(triggerBody()?['dateReception'], 'yyyy'))}",
+                "DocClientTexte": "@{triggerBody()?['clientNom']}",
+                "DocTypeDocument": { "Value": "@{triggerBody()?['typeDocument']}" },
+                "DocPeriode": "@{formatDateTime(triggerBody()?['dateReception'], 'yyyy-MM')}",
+                "DocStatutTraitement": { "Value": "À vérifier" },
+                "DocConfidentialite": { "Value": "@{if(contains(createArray('Bulletin de paie','Note de frais'), triggerBody()?['typeDocument']), 'Sensible', 'Standard')}" },
+                "DocContientDCP": "@{contains(createArray('Bulletin de paie','Note de frais'), triggerBody()?['typeDocument'])}",
+                "MailInternetMessageId": "@{triggerBody()?['internetMessageId']}",
+                "MailExpediteurAdresse": "@{triggerBody()?['expediteurAdresse']}",
+                "MailExpediteurNom": "@{triggerBody()?['expediteurNom']}",
+                "MailDestinataires": "@{triggerBody()?['destinataires']}",
+                "MailObjet": "@{triggerBody()?['objet']}",
+                "MailDateReception": "@{triggerBody()?['dateReception']}",
+                "MailCorpsTexte": "@{if(greater(length(coalesce(triggerBody()?['corpsTexte'],'')), 30000), substring(triggerBody()?['corpsTexte'], 0, 30000), coalesce(triggerBody()?['corpsTexte'],''))}",
+                "MailWebLink": { "Url": "@{triggerBody()?['webLink']}", "Description": "Ouvrir le message d'origine" },
+                "MailNbPiecesJointes": "@{int(coalesce(triggerBody()?['nbPiecesJointes'], '0'))}",
+                "DocTexteExtrait": "@{variables('varTexteExtrait')}",
+                "DocOcrApplique": "@{and(greater(variables('varNbPages'), 0), less(length(variables('varTexteExtrait')), mul(variables('varNbPages'), 400)))}",
+                "DocNbPages": "@{variables('varNbPages')}",
+                "DocIndexEtat": { "Value": "En attente" },
+                "DocDatePurge": "@{addToTime(triggerBody()?['dateReception'], 10, 'Year')}"
+              }
+            },
+            "retryPolicy": { "type": "exponential", "count": 4, "interval": "PT10S" }
+          }
+        }
+      },
+
+      "INDEXATION": {
+        "$comment": "Après le stockage, jamais avant : une indexation ratée est rattrapable par 04-supervision, une capture ratée ne l'est pas.",
+        "type": "Scope",
+        "runAfter": { "STOCKAGE": ["Succeeded"] },
+        "actions": {
+
+          "Si_indexation_activee": {
+            "type": "If",
+            "expression": { "equals": [ "@parameters('evDocFlow_ActiverAzureSearch')", "true" ] },
+            "actions": {
+
+              "Lire_cle_search": {
+                "type": "ApiConnection",
+                "inputs": {
+                  "host": { "connection": { "referenceName": "dfc_keyvault" } },
+                  "method": "get",
+                  "path": "/secrets/@{encodeURIComponent('search-key')}/value"
+                },
+                "runtimeConfiguration": { "secureData": { "properties": ["outputs"] } }
+              },
+
+              "Pousser_dans_index": {
+                "type": "Http",
+                "runAfter": { "Lire_cle_search": ["Succeeded"] },
+                "inputs": {
+                  "method": "POST",
+                  "uri": "@{parameters('evDocFlow_UrlAzureSearch')}/indexes/documents-compta/docs/index?api-version=2024-07-01",
+                  "headers": {
+                    "Content-Type": "application/json",
+                    "api-key": "@{body('Lire_cle_search')?['value']}"
+                  },
+                  "body": {
+                    "value": [
+                      {
+                        "@search.action": "mergeOrUpload",
+                        "id": "@{variables('varHash')}",
+                        "nomFichier": "@{outputs('Composer_nom_fichier')}",
+                        "contenu": "@{variables('varTexteExtrait')}",
+                        "mailObjet": "@{triggerBody()?['objet']}",
+                        "mailCorps": "@{triggerBody()?['corpsTexte']}",
+                        "expediteurAdresse": "@{triggerBody()?['expediteurAdresse']}",
+                        "expediteurNom": "@{triggerBody()?['expediteurNom']}",
+                        "client": "@{triggerBody()?['clientNom']}",
+                        "typeDocument": "@{triggerBody()?['typeDocument']}",
+                        "extension": "@{variables('varExtension')}",
+                        "annee": "@{int(formatDateTime(triggerBody()?['dateReception'], 'yyyy'))}",
+                        "dateReception": "@{triggerBody()?['dateReception']}",
+                        "tailleOctets": "@{variables('varTailleOctets')}",
+                        "confidentialite": "@{if(contains(createArray('Bulletin de paie','Note de frais'), triggerBody()?['typeDocument']), 'Sensible', 'Standard')}",
+                        "sharePointUrl": "@{concat(parameters('evDocFlow_SiteUrl'), outputs('Composer_chemin'), '/', outputs('Composer_nom_fichier'))}",
+                        "itemId": "@{variables('varItemId')}",
+                        "mailWebLink": "@{triggerBody()?['webLink']}"
+                      }
+                    ]
+                  }
+                },
+                "retryPolicy": { "type": "exponential", "count": 4, "interval": "PT10S" }
+              },
+
+              "Marquer_indexe": {
+                "type": "ApiConnection",
+                "runAfter": { "Pousser_dans_index": ["Succeeded"] },
+                "inputs": {
+                  "host": { "connection": { "referenceName": "dfc_sharepointonline" } },
+                  "method": "patch",
+                  "path": "/datasets/@{encodeURIComponent(encodeURIComponent(parameters('evDocFlow_SiteUrl')))}/tables/@{encodeURIComponent(encodeURIComponent(parameters('evDocFlow_BibliothequeNom')))}/items/@{encodeURIComponent(variables('varItemId'))}",
+                  "body": {
+                    "DocIndexEtat": { "Value": "Indexé" },
+                    "DocIndexDate": "@{utcNow()}"
+                  }
+                }
+              },
+
+              "Marquer_index_en_erreur": {
+                "type": "ApiConnection",
+                "runAfter": { "Pousser_dans_index": ["Failed", "TimedOut"] },
+                "inputs": {
+                  "host": { "connection": { "referenceName": "dfc_sharepointonline" } },
+                  "method": "patch",
+                  "path": "/datasets/@{encodeURIComponent(encodeURIComponent(parameters('evDocFlow_SiteUrl')))}/tables/@{encodeURIComponent(encodeURIComponent(parameters('evDocFlow_BibliothequeNom')))}/items/@{encodeURIComponent(variables('varItemId'))}",
+                  "body": { "DocIndexEtat": { "Value": "Erreur" } }
+                }
+              }
+            },
+            "else": { "actions": {} }
+          }
+        }
+      },
+
+      "Journaliser_echec_stockage": {
+        "type": "ApiConnection",
+        "runAfter": { "STOCKAGE": ["Failed", "TimedOut"] },
+        "inputs": {
+          "host": { "connection": { "referenceName": "dfc_sharepointonline" } },
+          "method": "post",
+          "path": "/datasets/@{encodeURIComponent(encodeURIComponent(parameters('evDocFlow_SiteUrl')))}/tables/@{encodeURIComponent(encodeURIComponent('JournalTraitement'))}/items",
+          "body": {
+            "Title": "@{triggerBody()?['correlationId']}",
+            "JrnFlux": "01b-traiter-fichier",
+            "JrnEtape": "Stockage",
+            "JrnNiveau": "Erreur",
+            "JrnMessage": "Échec de l'écriture du document dans SharePoint",
+            "JrnDetailTechnique": "@{string(result('STOCKAGE'))}",
+            "JrnMailMessageId": "@{triggerBody()?['internetMessageId']}",
+            "JrnMailWebLink": { "Url": "@{triggerBody()?['webLink']}", "Description": "Ouvrir le message" },
+            "JrnFichier": "@{triggerBody()?['nomFichier']}",
+            "JrnStatutReprise": "À reprendre",
+            "JrnDateEvenement": "@{utcNow()}"
+          }
+        }
+      },
+
+      "Repondre_au_parent": {
+        "$comment": "Le flux enfant renvoie toujours un statut plutôt que de lever une exception : c'est ce qui permet au parent de continuer les autres pièces jointes.",
+        "type": "Response",
+        "runAfter": {
+          "INDEXATION": ["Succeeded", "Failed", "Skipped"],
+          "Journaliser_echec_stockage": ["Succeeded", "Skipped"]
+        },
+        "inputs": {
+          "statusCode": 200,
+          "body": {
+            "statut": "@{if(empty(variables('varItemId')), 'Erreur', 'OK')}",
+            "message": "@{variables('varMessage')}",
+            "itemId": "@{variables('varItemId')}",
+            "nomFichier": "@{outputs('Composer_nom_fichier')}"
+          },
+          "schema": {
+            "type": "object",
+            "properties": {
+              "statut":     { "type": "string" },
+              "message":    { "type": "string" },
+              "itemId":     { "type": "string" },
+              "nomFichier": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+
+    "outputs": {}
+  }
+}

@@ -1,0 +1,296 @@
+{
+  "$comment": "DocFlow Compta — 03-recherche-documents. Appelé par Power Apps. Encapsule le moteur de recherche : Azure AI Search ou SharePoint natif selon la variable evDocFlow_ActiverAzureSearch. C'est cette encapsulation qui rend la bascule d'un moteur à l'autre invisible pour l'application (docs/04 §4.6).",
+  "definition": {
+    "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+    "contentVersion": "1.0.0.0",
+    "parameters": {
+      "$connections": { "type": "Object", "defaultValue": {} },
+      "$authentication": { "type": "SecureObject", "defaultValue": {} }
+    },
+
+    "triggers": {
+      "manual": {
+        "type": "Request",
+        "kind": "PowerApp",
+        "inputs": {
+          "schema": {
+            "type": "object",
+            "properties": {
+              "requete":    { "type": "string", "title": "Termes recherchés" },
+              "filtre":     { "type": "string", "title": "Filtre OData construit par l'application" },
+              "skip":       { "type": "string", "title": "Décalage de pagination" },
+              "top":        { "type": "string", "title": "Nombre de résultats" },
+              "tri":        { "type": "string", "title": "pertinence | date_desc | date_asc | montant_desc" }
+            }
+          }
+        }
+      }
+    },
+
+    "actions": {
+
+      "Init_moteur": {
+        "type": "InitializeVariable",
+        "runAfter": {},
+        "inputs": {
+          "variables": [
+            { "name": "varMoteur", "type": "string", "value": "@{parameters('evDocFlow_ActiverAzureSearch')}" }
+          ]
+        }
+      },
+
+      "Init_resultats": {
+        "type": "InitializeVariable",
+        "runAfter": { "Init_moteur": ["Succeeded"] },
+        "inputs": { "variables": [ { "name": "varResultats", "type": "array", "value": [] } ] }
+      },
+
+      "Init_facettes": {
+        "type": "InitializeVariable",
+        "runAfter": { "Init_resultats": ["Succeeded"] },
+        "inputs": { "variables": [ { "name": "varFacettes", "type": "array", "value": [] } ] }
+      },
+
+      "Init_total": {
+        "type": "InitializeVariable",
+        "runAfter": { "Init_facettes": ["Succeeded"] },
+        "inputs": { "variables": [ { "name": "varTotal", "type": "integer", "value": 0 } ] }
+      },
+
+      "Choix_du_moteur": {
+        "type": "If",
+        "runAfter": { "Init_total": ["Succeeded"] },
+        "expression": {
+          "equals": [ "@variables('varMoteur')", "true" ]
+        },
+
+        "actions": {
+
+          "Lire_cle_recherche": {
+            "$comment": "La clé vit dans Key Vault, jamais dans une variable d'environnement.",
+            "type": "ApiConnection",
+            "inputs": {
+              "host": { "connection": { "referenceName": "dfc_keyvault" } },
+              "method": "get",
+              "path": "/secrets/@{encodeURIComponent('search-key')}/value"
+            },
+            "runtimeConfiguration": { "secureData": { "properties": ["outputs"] } }
+          },
+
+          "Appel_Azure_Search": {
+            "type": "Http",
+            "runAfter": { "Lire_cle_recherche": ["Succeeded"] },
+            "inputs": {
+              "method": "POST",
+              "uri": "@{parameters('evDocFlow_UrlAzureSearch')}/indexes/documents-compta/docs/search?api-version=2024-07-01",
+              "headers": {
+                "Content-Type": "application/json",
+                "api-key": "@{body('Lire_cle_recherche')?['value']}"
+              },
+              "body": {
+                "search": "@{if(empty(trim(triggerBody()?['requete'])), '*', triggerBody()?['requete'])}",
+                "queryType": "@{if(empty(trim(triggerBody()?['requete'])), 'simple', 'semantic')}",
+                "semanticConfiguration": "sem-docflow",
+                "searchMode": "all",
+                "queryLanguage": "fr-fr",
+                "speller": "lexicon",
+                "scoringProfile": "pertinence-compta",
+                "searchFields": "nomFichier,mailObjet,mailCorps,contenu,numeroFacture,expediteurNom,fournisseur",
+                "select": "id,nomFichier,client,typeDocument,expediteurNom,expediteurAdresse,mailObjet,dateReception,montantTTC,montantHT,numeroFacture,extension,confiance,tailleOctets,sharePointUrl,itemId,mailWebLink",
+                "highlight": "contenu,mailObjet",
+                "highlightPreTag": "<mark>",
+                "highlightPostTag": "</mark>",
+                "filter": "@{triggerBody()?['filtre']}",
+                "facets": [ "client,count:15", "typeDocument,count:12", "annee,count:10", "extension,count:8" ],
+                "orderby": "@{if(equals(triggerBody()?['tri'],'date_desc'),'dateReception desc',if(equals(triggerBody()?['tri'],'date_asc'),'dateReception asc',if(equals(triggerBody()?['tri'],'montant_desc'),'montantTTC desc','')))}",
+                "top": "@{int(coalesce(triggerBody()?['top'], '25'))}",
+                "skip": "@{int(coalesce(triggerBody()?['skip'], '0'))}",
+                "count": true
+              }
+            },
+            "runtimeConfiguration": {
+              "contentTransfer": { "transferMode": "Chunked" }
+            },
+            "retryPolicy": { "type": "exponential", "count": 4, "interval": "PT5S" }
+          },
+
+          "Normaliser_resultats_Azure": {
+            "$comment": "Projection vers le schéma commun attendu par Power Apps. Ne jamais renvoyer le contenu intégral : seulement l'extrait surligné.",
+            "type": "Select",
+            "runAfter": { "Appel_Azure_Search": ["Succeeded"] },
+            "inputs": {
+              "from": "@body('Appel_Azure_Search')?['value']",
+              "select": {
+                "id": "@item()?['id']",
+                "itemId": "@item()?['itemId']",
+                "nomFichier": "@item()?['nomFichier']",
+                "extrait": "@{if(empty(item()?['@search.highlights']?['contenu']), if(empty(item()?['@search.highlights']?['mailObjet']), '', join(item()?['@search.highlights']?['mailObjet'], ' … ')), join(item()?['@search.highlights']?['contenu'], ' … '))}",
+                "client": "@item()?['client']",
+                "typeDocument": "@item()?['typeDocument']",
+                "expediteurNom": "@item()?['expediteurNom']",
+                "expediteurAdresse": "@item()?['expediteurAdresse']",
+                "mailObjet": "@item()?['mailObjet']",
+                "dateReception": "@item()?['dateReception']",
+                "montantTTC": "@item()?['montantTTC']",
+                "montantHT": "@item()?['montantHT']",
+                "numeroFacture": "@item()?['numeroFacture']",
+                "extension": "@item()?['extension']",
+                "confiance": "@item()?['confiance']",
+                "tailleOctets": "@item()?['tailleOctets']",
+                "sharePointUrl": "@item()?['sharePointUrl']",
+                "mailWebLink": "@item()?['mailWebLink']",
+                "score": "@item()?['@search.score']"
+              }
+            }
+          },
+
+          "Aplatir_facettes": {
+            "type": "Compose",
+            "runAfter": { "Normaliser_resultats_Azure": ["Succeeded"] },
+            "inputs": "@body('Appel_Azure_Search')?['@search.facets']"
+          },
+
+          "Set_resultats_Azure": {
+            "type": "SetVariable",
+            "runAfter": { "Aplatir_facettes": ["Succeeded"] },
+            "inputs": { "name": "varResultats", "value": "@body('Normaliser_resultats_Azure')" }
+          },
+
+          "Set_total_Azure": {
+            "type": "SetVariable",
+            "runAfter": { "Set_resultats_Azure": ["Succeeded"] },
+            "inputs": { "name": "varTotal", "value": "@int(coalesce(body('Appel_Azure_Search')?['@odata.count'], 0))" }
+          }
+        },
+
+        "else": {
+          "actions": {
+
+            "Construire_KQL": {
+              "$comment": "Variante SharePoint natif (paliers 0 et 1). path: limite la recherche à la bibliothèque ; sans cela on ramène tout le tenant.",
+              "type": "Compose",
+              "inputs": "@{concat(if(empty(trim(triggerBody()?['requete'])), '*', triggerBody()?['requete']), ' AND path:\"', parameters('evDocFlow_SiteUrl'), '/', parameters('evDocFlow_BibliothequeNom'), '\"')}"
+            },
+
+            "Appel_recherche_SharePoint": {
+              "type": "ApiConnection",
+              "runAfter": { "Construire_KQL": ["Succeeded"] },
+              "inputs": {
+                "host": { "connection": { "referenceName": "dfc_sharepointonline" } },
+                "method": "post",
+                "path": "/datasets/@{encodeURIComponent(encodeURIComponent(parameters('evDocFlow_SiteUrl')))}/httprequest",
+                "headers": { "Accept": "application/json;odata=nometadata" },
+                "body": {
+                  "method": "GET",
+                  "uri": "_api/search/query?querytext='@{encodeURIComponent(outputs('Construire_KQL'))}'&selectproperties='Title,Path,Write,RefinableString00,RefinableString01,RefinableString02,RefinableString03,RefinableString04,RefinableDate00,RefinableDecimal00,HitHighlightedSummary,ListItemID'&refiners='RefinableString00,RefinableString01'&rowlimit=@{coalesce(triggerBody()?['top'],'25')}&startrow=@{coalesce(triggerBody()?['skip'],'0')}&clienttype='ContentSearchRegular'"
+                }
+              },
+              "retryPolicy": { "type": "exponential", "count": 4, "interval": "PT10S" }
+            },
+
+            "Extraire_lignes_SharePoint": {
+              "type": "Compose",
+              "runAfter": { "Appel_recherche_SharePoint": ["Succeeded"] },
+              "inputs": "@body('Appel_recherche_SharePoint')?['PrimaryQueryResult']?['RelevantResults']?['Table']?['Rows']"
+            },
+
+            "Normaliser_resultats_SharePoint": {
+              "$comment": "Même schéma de sortie que la branche Azure : c'est ce qui permet à Power Apps d'ignorer totalement le moteur employé.",
+              "type": "Select",
+              "runAfter": { "Extraire_lignes_SharePoint": ["Succeeded"] },
+              "inputs": {
+                "from": "@outputs('Extraire_lignes_SharePoint')",
+                "select": {
+                  "id": "@{last(split(string(item()?['Cells']?[1]?['Value']), '/'))}",
+                  "itemId": "@{item()?['Cells']?[10]?['Value']}",
+                  "nomFichier": "@{last(split(string(item()?['Cells']?[1]?['Value']), '/'))}",
+                  "extrait": "@{item()?['Cells']?[9]?['Value']}",
+                  "client": "@{item()?['Cells']?[4]?['Value']}",
+                  "typeDocument": "@{item()?['Cells']?[3]?['Value']}",
+                  "expediteurNom": "",
+                  "expediteurAdresse": "@{item()?['Cells']?[5]?['Value']}",
+                  "mailObjet": "@{item()?['Cells']?[0]?['Value']}",
+                  "dateReception": "@{item()?['Cells']?[7]?['Value']}",
+                  "montantTTC": "@{coalesce(item()?['Cells']?[8]?['Value'], 0)}",
+                  "montantHT": 0,
+                  "numeroFacture": "@{item()?['Cells']?[6]?['Value']}",
+                  "extension": "@{last(split(string(item()?['Cells']?[1]?['Value']), '.'))}",
+                  "confiance": 0,
+                  "tailleOctets": 0,
+                  "sharePointUrl": "@{item()?['Cells']?[1]?['Value']}",
+                  "mailWebLink": "",
+                  "score": 0
+                }
+              }
+            },
+
+            "Set_resultats_SharePoint": {
+              "type": "SetVariable",
+              "runAfter": { "Normaliser_resultats_SharePoint": ["Succeeded"] },
+              "inputs": { "name": "varResultats", "value": "@body('Normaliser_resultats_SharePoint')" }
+            },
+
+            "Set_total_SharePoint": {
+              "type": "SetVariable",
+              "runAfter": { "Set_resultats_SharePoint": ["Succeeded"] },
+              "inputs": {
+                "name": "varTotal",
+                "value": "@int(coalesce(body('Appel_recherche_SharePoint')?['PrimaryQueryResult']?['RelevantResults']?['TotalRows'], 0))"
+              }
+            }
+          }
+        }
+      },
+
+      "Journaliser_si_echec": {
+        "$comment": "Une recherche qui échoue ne doit pas laisser l'utilisateur sans explication : on trace et on renvoie une réponse vide plutôt qu'une erreur brute.",
+        "type": "ApiConnection",
+        "runAfter": { "Choix_du_moteur": ["Failed", "TimedOut"] },
+        "inputs": {
+          "host": { "connection": { "referenceName": "dfc_sharepointonline" } },
+          "method": "post",
+          "path": "/datasets/@{encodeURIComponent(encodeURIComponent(parameters('evDocFlow_SiteUrl')))}/tables/@{encodeURIComponent(encodeURIComponent('JournalTraitement'))}/items",
+          "body": {
+            "Title": "@{workflow()['run']['name']}",
+            "JrnFlux": "03-recherche-documents",
+            "JrnEtape": "Recherche",
+            "JrnNiveau": "Erreur",
+            "JrnMessage": "@{concat('Échec de la recherche : ', triggerBody()?['requete'])}",
+            "JrnDetailTechnique": "@{string(result('Choix_du_moteur'))}",
+            "JrnStatutReprise": "Sans objet",
+            "JrnDateEvenement": "@{utcNow()}"
+          }
+        }
+      },
+
+      "Repondre_a_PowerApps": {
+        "type": "Response",
+        "kind": "PowerApp",
+        "runAfter": {
+          "Choix_du_moteur": ["Succeeded"],
+          "Journaliser_si_echec": ["Succeeded", "Skipped"]
+        },
+        "inputs": {
+          "statusCode": 200,
+          "body": {
+            "resultats": "@{string(variables('varResultats'))}",
+            "facettes": "@{string(variables('varFacettes'))}",
+            "total": "@{string(variables('varTotal'))}",
+            "moteur": "@{if(equals(variables('varMoteur'),'true'),'azure','sharepoint')}"
+          },
+          "schema": {
+            "type": "object",
+            "properties": {
+              "resultats": { "type": "string" },
+              "facettes":  { "type": "string" },
+              "total":     { "type": "string" },
+              "moteur":    { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+
+    "outputs": {}
+  }
+}

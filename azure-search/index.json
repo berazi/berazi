@@ -1,0 +1,320 @@
+{
+  "name": "documents-compta",
+  "defaultScoringProfile": "pertinence-compta",
+  "fields": [
+    {
+      "name": "id",
+      "type": "Edm.String",
+      "key": true,
+      "searchable": false,
+      "filterable": true,
+      "retrievable": true,
+      "sortable": false,
+      "facetable": false
+    },
+    {
+      "name": "contenu",
+      "type": "Edm.String",
+      "searchable": true,
+      "filterable": false,
+      "retrievable": false,
+      "sortable": false,
+      "facetable": false,
+      "analyzer": "fr.microsoft"
+    },
+    {
+      "name": "nomFichier",
+      "type": "Edm.String",
+      "searchable": true,
+      "filterable": true,
+      "retrievable": true,
+      "sortable": true,
+      "facetable": false,
+      "analyzer": "fr.microsoft"
+    },
+    {
+      "name": "mailObjet",
+      "type": "Edm.String",
+      "searchable": true,
+      "filterable": false,
+      "retrievable": true,
+      "sortable": false,
+      "facetable": false,
+      "analyzer": "fr.microsoft"
+    },
+    {
+      "name": "mailCorps",
+      "type": "Edm.String",
+      "searchable": true,
+      "filterable": false,
+      "retrievable": false,
+      "sortable": false,
+      "facetable": false,
+      "analyzer": "fr.microsoft"
+    },
+    {
+      "name": "expediteurAdresse",
+      "type": "Edm.String",
+      "searchable": true,
+      "filterable": true,
+      "retrievable": true,
+      "sortable": true,
+      "facetable": true,
+      "analyzer": "keyword"
+    },
+    {
+      "name": "expediteurNom",
+      "type": "Edm.String",
+      "searchable": true,
+      "filterable": true,
+      "retrievable": true,
+      "sortable": false,
+      "facetable": false,
+      "analyzer": "fr.microsoft"
+    },
+    {
+      "name": "client",
+      "type": "Edm.String",
+      "searchable": true,
+      "filterable": true,
+      "retrievable": true,
+      "sortable": true,
+      "facetable": true,
+      "analyzer": "keyword"
+    },
+    {
+      "name": "typeDocument",
+      "type": "Edm.String",
+      "searchable": false,
+      "filterable": true,
+      "retrievable": true,
+      "sortable": true,
+      "facetable": true
+    },
+    {
+      "name": "extension",
+      "type": "Edm.String",
+      "searchable": false,
+      "filterable": true,
+      "retrievable": true,
+      "sortable": false,
+      "facetable": true
+    },
+    {
+      "name": "annee",
+      "type": "Edm.Int32",
+      "searchable": false,
+      "filterable": true,
+      "retrievable": true,
+      "sortable": true,
+      "facetable": true
+    },
+    {
+      "name": "dateReception",
+      "type": "Edm.DateTimeOffset",
+      "searchable": false,
+      "filterable": true,
+      "retrievable": true,
+      "sortable": true,
+      "facetable": true
+    },
+    {
+      "name": "dateFacture",
+      "type": "Edm.DateTimeOffset",
+      "searchable": false,
+      "filterable": true,
+      "retrievable": true,
+      "sortable": true,
+      "facetable": false
+    },
+    {
+      "name": "dateEcheance",
+      "type": "Edm.DateTimeOffset",
+      "searchable": false,
+      "filterable": true,
+      "retrievable": true,
+      "sortable": true,
+      "facetable": false
+    },
+    {
+      "name": "numeroFacture",
+      "type": "Edm.String",
+      "searchable": true,
+      "filterable": true,
+      "retrievable": true,
+      "sortable": false,
+      "facetable": false,
+      "analyzer": "keyword"
+    },
+    {
+      "name": "fournisseur",
+      "type": "Edm.String",
+      "searchable": true,
+      "filterable": true,
+      "retrievable": true,
+      "sortable": false,
+      "facetable": true,
+      "analyzer": "fr.microsoft"
+    },
+    {
+      "name": "montantTTC",
+      "type": "Edm.Double",
+      "searchable": false,
+      "filterable": true,
+      "retrievable": true,
+      "sortable": true,
+      "facetable": true
+    },
+    {
+      "name": "montantHT",
+      "type": "Edm.Double",
+      "searchable": false,
+      "filterable": true,
+      "retrievable": true,
+      "sortable": false,
+      "facetable": false
+    },
+    {
+      "name": "confiance",
+      "type": "Edm.Double",
+      "searchable": false,
+      "filterable": true,
+      "retrievable": true,
+      "sortable": false,
+      "facetable": false
+    },
+    {
+      "name": "confidentialite",
+      "type": "Edm.String",
+      "searchable": false,
+      "filterable": true,
+      "retrievable": true,
+      "sortable": false,
+      "facetable": true
+    },
+    {
+      "name": "tailleOctets",
+      "type": "Edm.Int64",
+      "searchable": false,
+      "filterable": true,
+      "retrievable": true,
+      "sortable": true,
+      "facetable": false
+    },
+    {
+      "name": "ocrApplique",
+      "type": "Edm.Boolean",
+      "searchable": false,
+      "filterable": true,
+      "retrievable": true,
+      "sortable": false,
+      "facetable": true
+    },
+    {
+      "name": "sharePointUrl",
+      "type": "Edm.String",
+      "searchable": false,
+      "filterable": false,
+      "retrievable": true,
+      "sortable": false,
+      "facetable": false
+    },
+    {
+      "name": "itemId",
+      "type": "Edm.String",
+      "searchable": false,
+      "filterable": true,
+      "retrievable": true,
+      "sortable": false,
+      "facetable": false
+    },
+    {
+      "name": "mailWebLink",
+      "type": "Edm.String",
+      "searchable": false,
+      "filterable": false,
+      "retrievable": true,
+      "sortable": false,
+      "facetable": false
+    },
+    {
+      "name": "tags",
+      "type": "Collection(Edm.String)",
+      "searchable": true,
+      "filterable": true,
+      "retrievable": true,
+      "sortable": false,
+      "facetable": true
+    }
+  ],
+
+  "scoringProfiles": [
+    {
+      "name": "pertinence-compta",
+      "text": {
+        "weights": {
+          "numeroFacture": 5.0,
+          "nomFichier": 3.0,
+          "mailObjet": 2.0,
+          "fournisseur": 2.0,
+          "expediteurNom": 1.5,
+          "client": 1.5,
+          "contenu": 1.0,
+          "mailCorps": 0.5
+        }
+      },
+      "functions": [
+        {
+          "type": "freshness",
+          "fieldName": "dateReception",
+          "boost": 2.0,
+          "interpolation": "quadratic",
+          "freshness": { "boostingDuration": "P365D" }
+        }
+      ],
+      "functionAggregation": "sum"
+    },
+    {
+      "name": "recence-stricte",
+      "text": { "weights": { "nomFichier": 1.0, "contenu": 1.0 } },
+      "functions": [
+        {
+          "type": "freshness",
+          "fieldName": "dateReception",
+          "boost": 10.0,
+          "interpolation": "linear",
+          "freshness": { "boostingDuration": "P90D" }
+        }
+      ],
+      "functionAggregation": "sum"
+    }
+  ],
+
+  "suggesters": [
+    {
+      "name": "sg-docflow",
+      "searchMode": "analyzingInfixMatching",
+      "sourceFields": ["nomFichier", "mailObjet", "numeroFacture", "client", "fournisseur"]
+    }
+  ],
+
+  "semantic": {
+    "configurations": [
+      {
+        "name": "sem-docflow",
+        "prioritizedFields": {
+          "titleField": { "fieldName": "nomFichier" },
+          "prioritizedContentFields": [
+            { "fieldName": "contenu" },
+            { "fieldName": "mailCorps" }
+          ],
+          "prioritizedKeywordsFields": [
+            { "fieldName": "client" },
+            { "fieldName": "typeDocument" },
+            { "fieldName": "fournisseur" }
+          ]
+        }
+      }
+    ]
+  }
+}

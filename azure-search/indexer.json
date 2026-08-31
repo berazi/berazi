@@ -1,0 +1,39 @@
+{
+  "name": "ix-docflow",
+  "description": "Variante pull (annexe). Planification minimale 5 minutes — c'est précisément la latence que le mode push élimine. Voir README.md.",
+  "dataSourceName": "ds-docflow-sharepoint",
+  "skillsetName": "sk-docflow-ocr",
+  "targetIndexName": "documents-compta",
+  "schedule": {
+    "interval": "PT5M",
+    "startTime": "2026-01-01T00:00:00Z"
+  },
+  "parameters": {
+    "batchSize": 10,
+    "maxFailedItems": 20,
+    "maxFailedItemsPerBatch": 5,
+    "configuration": {
+      "dataToExtract": "contentAndMetadata",
+      "parsingMode": "default",
+      "imageAction": "generateNormalizedImages",
+      "indexedFileNameExtensions": ".pdf,.docx,.doc,.xlsx,.xls,.csv,.txt,.png,.jpg,.jpeg,.tiff",
+      "failOnUnsupportedContentType": false,
+      "failOnUnprocessableDocument": false
+    }
+  },
+  "fieldMappings": [
+    {
+      "sourceFieldName": "metadata_spo_item_path",
+      "targetFieldName": "id",
+      "mappingFunction": { "name": "base64Encode" }
+    },
+    { "sourceFieldName": "metadata_spo_item_name",          "targetFieldName": "nomFichier" },
+    { "sourceFieldName": "metadata_spo_item_path",          "targetFieldName": "sharePointUrl" },
+    { "sourceFieldName": "metadata_spo_item_size",          "targetFieldName": "tailleOctets" },
+    { "sourceFieldName": "metadata_spo_item_last_modified", "targetFieldName": "dateReception" }
+  ],
+  "outputFieldMappings": [
+    { "sourceFieldName": "/document/texteFusionne",   "targetFieldName": "contenu" },
+    { "sourceFieldName": "/document/organisations",   "targetFieldName": "tags" }
+  ]
+}
