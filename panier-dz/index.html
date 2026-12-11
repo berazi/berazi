@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Panier du catalogue</title>
+<meta name="claude:search" content="Bon plan 100 % DZ : page panier de démonstration pour un catalogue de packs de prompts IA. On y ajoute des produits, on ajuste les quantités et on voit le récapitulatif avec le total, puis on choisit PayPal ou Wise. Un programme fidélité à paliers débloque des codes promo de remise. Style catalogue sombre violet et doré, mode test sans paiement réel.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif:ital,wght@0,500;1,500&family=Inter:wght@400;500&display=swap">
+<style>
+/* VOICE: catalogue haut de gamme, calme, clair sur l'argent
+   IDEA: le ticket de caisse d'une boutique de prompts, posé sous la couverture du catalogue
+   PICTURE: le récapitulatif lui-même, grand, en haut
+   COLOUR and TYPE: encre indigo, violet du catalogue, or en accent ; Noto Serif + Inter
+   LAYOUT: bandeau sombre, ticket centré, catalogue des 9 packs dessous */
+:root{color-scheme:light dark;--bg:light-dark(#f6f3ee,#0f0c1f);--card:light-dark(#ffffff,#1a1630);--ink:light-dark(#1c1a2e,#f1eefb);--mut:light-dark(#5f5a74,#aaa3c4);--line:light-dark(#e4dfd4,#2e2848);--vio:light-dark(#5b3fd4,#a594ff);--gold:#e2b857;--dark:#14112a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Noto Serif",Georgia,serif;font-weight:500;line-height:1.08;text-wrap:balance;margin:0}
+button,a.btn{font:inherit;min-height:44px;border-radius:10px;cursor:pointer}
+button:focus-visible,a:focus-visible{outline:2px solid var(--vio);outline-offset:2px}
+[hidden]{display:none!important}
+.price{white-space:nowrap;font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.top{background:var(--dark);color:#f1eefb;padding:clamp(24px,4vw,48px) max(5vw,16px) 96px}
+.top .k{color:var(--gold);font-size:13px;letter-spacing:.04em}
+.top h1{font-size:clamp(26px,4vw,36px);margin:8px 0 10px}
+.dz{font-family:"Noto Serif",Georgia,serif;font-weight:500;font-size:clamp(40px,8vw,76px);line-height:1;margin:10px 0 4px;color:#fff;text-wrap:balance}
+.dz b{font-weight:500;color:var(--gold)}
+.top h1 i{color:#a594ff}
+.top p{color:#c9c2e6;max-width:60ch;margin:0}
+.test{display:inline-block;margin-top:14px;font-size:13px;color:#14112a;background:var(--gold);padding:4px 12px;border-radius:20px}
+</style>
+<header class="top">
+<div class="k">Catalogue · Prompts IA · Édition 2026</div>
+<div class="dz">BON PLAN <b>100 % DZ</b></div>
+<h1>Votre <i>panier</i></h1>
+<p>Le récapitulatif de votre commande. Ajustez les quantités, puis choisissez PayPal ou Wise.</p>
+<span class="test">Démonstration · test : aucun paiement réel</span>
+</header>
+
+<style>
+.wrap{max-width:820px;margin:-64px auto 0;padding:0 max(4vw,12px)}
+.ticket{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:clamp(16px,3vw,28px)}
+.flash{background:light-dark(#efeaff,#2a2350);color:var(--vio);border-radius:10px;padding:10px 14px;margin-bottom:14px;font-size:15px}
+.ln{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:12px;align-items:center;padding:14px 0;border-bottom:1px dashed var(--line)}
+.ln b{font-weight:500;display:block}
+.ln small{color:var(--mut);font-size:13px}
+.q{display:flex;align-items:center;gap:4px}
+.q button{width:44px;background:transparent;border:1px solid var(--line);color:var(--ink);font-size:18px}
+.q span{min-width:28px;text-align:center}
+.ln .price{min-width:84px;text-align:right}
+.rm{background:none;border:0;color:var(--mut);font-size:13px;text-decoration:underline;min-height:32px;padding:0}
+.empty{color:var(--mut);padding:18px 0}
+.sum{display:flex;justify-content:space-between;padding:8px 0;color:var(--mut)}
+.sum.t{color:var(--ink);font-size:22px;font-family:"Noto Serif",Georgia,serif;border-top:2px solid var(--ink);margin-top:8px;padding-top:14px}
+.pay{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-top:18px}
+.pay a{display:flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;font-weight:500;padding:12px}
+.pp{background:#ffc439;color:#003087}
+.wz{background:#9fe870;color:#163300}
+.note{font-size:13px;color:var(--mut);margin:12px 0 0}
+.err{color:#c0392b;font-size:14px;margin:10px 0 0;min-height:1em}
+.clear{background:transparent;border:1px solid var(--line);color:var(--mut);padding:0 14px;margin-top:10px}
+.promo{margin-top:14px}
+.promo label{font-size:14px;color:var(--mut)}
+.promoRow{display:flex;gap:8px;margin-top:4px}
+.promoRow input{flex:1;font:16px Inter,sans-serif;min-height:44px;border:1px solid var(--line);border-radius:10px;padding:0 12px;background:transparent;color:var(--ink);text-transform:uppercase}
+.promoRow button{background:var(--ink);color:var(--bg);border:0;padding:0 16px}
+.perr{font-size:14px;margin:6px 0 0;min-height:1em}
+.fid{margin-top:22px;background:var(--dark);color:#f1eefb;border-radius:16px;padding:clamp(16px,3vw,24px)}
+.fid h2{font-size:22px;color:#fff}
+.fid .lvl{color:var(--gold);font-size:15px;margin:4px 0 12px}
+.bar{height:10px;background:#2e2848;border-radius:10px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--gold);border-radius:10px;transition:width .4s}
+.tiers{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-top:14px}
+.tier{border:1px solid #3a3360;border-radius:10px;padding:10px;font-size:14px}
+.tier.on{border-color:var(--gold);background:#231d40}
+.tier b{display:block;font-weight:500}
+.tier span{color:#c9c2e6;font-size:13px}
+.codes{margin-top:14px;display:flex;flex-wrap:wrap;gap:8px}
+.cd{font-family:ui-monospace,monospace;background:#f1eefb;color:#14112a;border-radius:8px;padding:6px 10px;font-size:14px;border:0;min-height:36px;cursor:pointer}
+.won{margin-top:12px;background:var(--gold);color:#14112a;border-radius:10px;padding:10px 14px}
+</style>
+<main class="wrap">
+<section class="ticket" aria-labelledby="rt">
+<h2 id="rt" style="font-size:24px;margin-bottom:8px">Récapitulatif du panier</h2>
+<div id="flash" class="flash" hidden></div>
+<div id="lines"></div>
+<div class="sum"><span>Articles</span><span id="cnt" class="price">0</span></div>
+<div class="sum"><span>Sous-total</span><span id="sub" class="price">0,00 €</span></div>
+<div class="sum"><span>Frais de livraison</span><span class="price">0,00 € (fichier numérique)</span></div>
+<div class="sum" id="discRow" hidden><span id="discLbl">Remise</span><span id="disc" class="price" style="color:#2e8b57">−0,00 €</span></div>
+<div class="sum t"><span>Total</span><span id="tot" class="price">0,00 €</span></div>
+<form class="promo" id="promoForm" novalidate>
+<label for="code">Code promo</label>
+<div class="promoRow"><input id="code" autocomplete="off" placeholder="FIDELE10" maxlength="20"><button type="submit">Appliquer</button></div>
+<p class="perr" id="perr" role="alert"></p>
+</form>
+<div class="pay">
+<a class="btn pp" id="pp" href="https://www.paypal.com/fr/home" target="_blank" rel="noopener">Payer avec PayPal</a>
+<a class="btn wz" id="wz" href="https://wise.com/fr/" target="_blank" rel="noopener">Payer avec Wise</a>
+</div>
+<p class="err" id="err" role="alert"></p>
+<p class="note">Mode test : les boutons ouvrent les sites officiels de PayPal et de Wise, sans compte vendeur relié. Prix indicatifs de démonstration.</p>
+<button class="clear" id="clear" type="button">Vider le panier</button>
+</section>
+<section class="fid" aria-labelledby="ft">
+<h2 id="ft">Programme fidélité</h2>
+<div class="lvl" id="lvl">Niveau Découverte · 0,00 € d'achats cumulés</div>
+<div class="bar" aria-hidden="true"><i id="bar" style="width:0%"></i></div>
+<p id="next" style="color:#c9c2e6;font-size:14px;margin:8px 0 0"></p>
+<div class="tiers" id="tiers"></div>
+<div id="won" class="won" hidden></div>
+<p style="color:#c9c2e6;font-size:14px;margin:14px 0 0">Vos codes promo (cliquez pour l'appliquer) :</p>
+<div class="codes" id="codes"></div>
+<p style="color:#8f87b3;font-size:13px;margin:12px 0 0">Démonstration : chaque clic sur PayPal ou Wise compte comme une commande pour faire monter le niveau. Les achats sont mémorisés dans ce navigateur uniquement.</p>
+</section>
+</main>
+
+<style>
+.cat{max-width:820px;margin:0 auto;padding:36px max(4vw,12px) 56px}
+.cat h2{font-size:24px;margin-bottom:4px}
+.cat p{color:var(--mut);margin:0 0 14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
+.it{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:6px}
+.it .pg{font-size:12px;color:var(--vio)}
+.it b{font-weight:500}
+.it .row{display:flex;justify-content:space-between;align-items:center;margin-top:auto;gap:8px}
+.it button{background:var(--vio);color:#fff;border:0;padding:0 14px}
+</style>
+<section class="cat" aria-labelledby="ct">
+<h2 id="ct">Ajouter un autre pack</h2>
+<p>Les 9 propositions du catalogue, avec leur page.</p>
+<div class="grid" id="grid"></div>
+</section>
+
+<script>
+{
+const P=[
+{id:"p4",pg:4,n:"ChatGPT 5 Prompts 150K+",d:"Bibliothèque géante, accès à vie",p:29.9},
+{id:"p5",pg:5,n:"100 prompts pour freelances",d:"Business et commercial",p:12.9},
+{id:"p6",pg:6,n:"100 prompts création de contenu",d:"Éditorial et marketing",p:12.9},
+{id:"p7a",pg:7,n:"Cinematic Neo-Noir Prompts",d:"10 prompts cinéma, PDF et DOCX",p:14.9},
+{id:"p7b",pg:7,n:"20 prompts minimalistes",d:"Style visuel constant, PDF A4",p:7.9},
+{id:"p8a",pg:8,n:"150 prompts fiches produits",d:"PDF 24 pages et fichiers TXT",p:14.9},
+{id:"p8b",pg:8,n:"15 prompts vidéo produit",d:"Kling, Runway, Sora, Veo",p:9.9},
+{id:"p9a",pg:9,n:"AI-Resource : psychologue de poche",d:"Appli web et 60 prompts",p:19.9},
+{id:"p9b",pg:9,n:"20 prompts styles visuels",d:"Série styles constants",p:7.9}];
+const byId=Object.fromEntries(P.map(x=>[x.id,x]));
+const K="catalogue-prompts-panier-v1";
+let cart={};
+try{cart=JSON.parse(localStorage.getItem(K)||"{}")||{}}catch(e){cart={}}
+const save=()=>{try{localStorage.setItem(K,JSON.stringify(cart))}catch(e){}};
+const eur=n=>n.toFixed(2).replace(".",",")+" €";
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const $=id=>document.getElementById(id);
+const T=[
+{n:"Découverte",min:0,code:"BIENVENUE5",pct:5,txt:"Dès la 1re visite"},
+{n:"Argent",min:30,code:"FIDELE10",pct:10,txt:"Dès 30 € d'achats"},
+{n:"Or",min:80,code:"FIDELE15",pct:15,txt:"Dès 80 € d'achats"},
+{n:"Platine",min:150,code:"FIDELE20",pct:20,txt:"Dès 150 € d'achats"}];
+const FK="catalogue-prompts-fidelite-v1";
+let fid={spent:0,orders:0,applied:""};
+try{fid=Object.assign(fid,JSON.parse(localStorage.getItem(FK)||"{}"))}catch(e){}
+const saveF=()=>{try{localStorage.setItem(FK,JSON.stringify(fid))}catch(e){}};
+const tierIdx=()=>{let i=0;T.forEach((t,j)=>{if(fid.spent>=t.min)i=j});return i};
+const owned=()=>T.slice(0,tierIdx()+1);
+const pctOf=c=>{const t=owned().find(x=>x.code===c);return t?t.pct:0};
+let lastTotal=0;
+function drawFid(){
+  const i=tierIdx(),t=T[i],nx=T[i+1];
+  $("lvl").textContent="Niveau "+t.n+" · "+eur(fid.spent)+" d'achats cumulés · "+fid.orders+" commande"+(fid.orders>1?"s":"");
+  $("bar").style.width=(nx?Math.min(100,(fid.spent-t.min)/(nx.min-t.min)*100):100)+"%";
+  $("next").textContent=nx?"Encore "+eur(nx.min-fid.spent)+" pour passer au niveau "+nx.n+" et débloquer −"+nx.pct+" %.":"Niveau maximum atteint : −20 % sur toutes vos commandes.";
+  $("tiers").innerHTML=T.map((x,j)=>`<div class="tier${j<=i?" on":""}"><b>${x.n} · −${x.pct} %</b><span>${x.txt}</span></div>`).join("");
+  $("codes").innerHTML=owned().map(x=>`<button class="cd" type="button" data-code="${x.code}">${x.code} · −${x.pct} %</button>`).join("");
+}
+function draw(){
+  const ids=Object.keys(cart).filter(k=>byId[k]&&cart[k]>0);
+  let t=0,n=0;
+  $("lines").innerHTML=ids.length?ids.map(k=>{const x=byId[k],q=cart[k];t+=x.p*q;n+=q;
+    return `<div class="ln"><div><b>${esc(x.n)}</b><small>Page ${x.pg} · ${eur(x.p)} l'unité</small><br><button class="rm" data-rm="${k}" type="button">Retirer</button></div>
+    <div class="q"><button data-m="${k}" type="button" aria-label="Retirer un">−</button><span>${q}</span><button data-p="${k}" type="button" aria-label="Ajouter un">+</button></div>
+    <span class="price">${eur(x.p*q)}</span></div>`}).join(""):`<div class="empty">Votre panier est vide. Ajoutez un pack ci-dessous ou depuis le catalogue.</div>`;
+  const p=pctOf(fid.applied);if(!p)fid.applied="";
+  const d=Math.round(t*p)/100;lastTotal=t-d;
+  $("discRow").hidden=!p;$("discLbl").textContent="Remise fidélité "+fid.applied+" (−"+p+" %)";$("disc").textContent="−"+eur(d);
+  $("cnt").textContent=n;$("sub").textContent=eur(t);$("tot").textContent=eur(t-d);
+  drawFid();
+  $("grid").innerHTML=P.map(x=>`<div class="it"><span class="pg">Page ${x.pg}</span><b>${esc(x.n)}</b><small style="color:var(--mut)">${esc(x.d)}</small><div class="row"><span class="price">${eur(x.p)}</span><button data-p="${x.id}" type="button">Ajouter</button></div></div>`).join("");
+  $("err").textContent="";
+}
+function flash(m){const f=$("flash");f.textContent=m;f.hidden=false}
+function fromHash(){
+  const h=location.hash.slice(1);
+  if(h.startsWith("add-")){const id=h.slice(4);
+    if(byId[id]){cart[id]=(cart[id]||0)+1;save();flash("Ajouté au panier : "+byId[id].n)}
+    history.replaceState(null,"",location.pathname+location.search+"#panier");
+  }
+  draw();
+}
+document.addEventListener("click",e=>{
+  const b=e.target.closest("button");if(!b)return;
+  if(b.dataset.p){cart[b.dataset.p]=(cart[b.dataset.p]||0)+1;flash("Ajouté au panier : "+byId[b.dataset.p].n)}
+  else if(b.dataset.m){cart[b.dataset.m]--;if(cart[b.dataset.m]<=0)delete cart[b.dataset.m]}
+  else if(b.dataset.rm){delete cart[b.dataset.rm]}
+  else if(b.id==="clear"){cart={};$("flash").hidden=true}
+  else if(b.dataset.code){$("code").value=b.dataset.code;applyCode();return}
+  else return;
+  save();draw();
+});
+function applyCode(){
+  const c=$("code").value.trim().toUpperCase(),pe=$("perr");
+  if(!c){pe.style.color="#c0392b";pe.textContent="Entrez un code promo.";return}
+  const t=T.find(x=>x.code===c);
+  if(!t){pe.style.color="#c0392b";pe.textContent="Ce code n'existe pas.";return}
+  if(!pctOf(c)){pe.style.color="#c0392b";pe.textContent="Ce code se débloque au niveau "+t.n+" ("+t.txt.toLowerCase()+").";return}
+  fid.applied=c;saveF();pe.style.color="#2e8b57";pe.textContent="Code "+c+" appliqué : −"+t.pct+" %.";draw();
+}
+$("promoForm").addEventListener("submit",e=>{e.preventDefault();applyCode()});
+$("code").addEventListener("input",()=>{$("perr").textContent=""});
+for(const id of ["pp","wz"])$(id).addEventListener("click",e=>{
+  if(!Object.keys(cart).length){e.preventDefault();$("err").textContent="Ajoutez au moins un pack avant de payer.";return}
+  const before=tierIdx();fid.spent=Math.round((fid.spent+lastTotal)*100)/100;fid.orders++;fid.applied="";saveF();
+  const after=tierIdx(),w=$("won");
+  w.hidden=false;w.textContent=after>before?"Bravo ! Niveau "+T[after].n+" atteint : votre code "+T[after].code+" (−"+T[after].pct+" %) est débloqué pour la prochaine commande.":"Commande de démonstration enregistrée ("+eur(lastTotal)+"). Merci !";
+  cart={};save();$("flash").hidden=true;draw();
+});
+window.addEventListener("hashchange",fromHash);
+fromHash();
+}
+</script>
+</body>
+</html>
