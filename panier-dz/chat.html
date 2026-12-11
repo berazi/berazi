@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fennec · Assistant BON PLAN 100 % DZ</title>
+<link rel="icon" href="fennec.svg">
+<meta name="description" content="Assistant du catalogue de packs de prompts IA : conseil de pack, questions fréquentes, aide au paiement PayPal ou Wise, fidélité et contact WhatsApp ou visio. Version démonstration.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif:wght@500&family=Inter:wght@400;500&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f6f3ee,#0f0c1f);--card:light-dark(#fff,#1a1630);--ink:light-dark(#1c1a2e,#f1eefb);--mut:light-dark(#5f5a74,#aaa3c4);--line:light-dark(#e4dfd4,#2e2848);--vio:#5b3fd4;--gold:#e2b857;--dark:#14112a;--g:#006233;--r:#d21034}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;display:flex;flex-direction:column}
+button,a.b{font:inherit;cursor:pointer}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(--vio);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+header{background:var(--dark);color:#f1eefb;padding:14px max(4vw,14px);display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.dz{display:inline-flex;border:2px solid var(--r);border-radius:10px;overflow:hidden;font-family:"Noto Serif",Georgia,serif;font-size:18px;line-height:1}
+.dz span,.dz b{display:flex;align-items:center;gap:5px;padding:6px 10px;font-weight:500}
+.dz span{background:#fff;color:var(--g)}.dz b{background:var(--g);color:#fff}
+.dz svg{width:16px;height:16px}
+header .t{flex:1 1 160px}
+@media(max-width:600px){header .dz{order:3;font-size:16px}header a{order:2}}
+header .t strong{display:block;font-weight:500;font-size:17px}
+header .t small{color:#c9c2e6;font-size:13px}
+header a{color:var(--gold);font-size:14px;text-decoration:none;border:1px solid #3a3360;border-radius:10px;padding:10px 12px;min-height:44px;display:inline-flex;align-items:center}
+main{flex:1;overflow-y:auto;padding:18px max(4vw,12px);max-width:760px;width:100%;margin:0 auto}
+.m{display:flex;margin:10px 0}
+.m.u{justify-content:flex-end}
+.m.a{align-items:flex-end;gap:8px}
+.av{width:34px;height:34px;flex:none;border-radius:50%;border:2px solid var(--r);background:#006233}
+.av.big{width:52px;height:52px}
+.bub{max-width:85%;padding:10px 14px;border-radius:16px;background:var(--card);border:1px solid var(--line);white-space:pre-line}
+.m.u .bub{background:var(--vio);color:#fff;border-color:var(--vio);border-bottom-right-radius:4px}
+.m.a .bub{border-bottom-left-radius:4px}
+.bub a{color:inherit}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 12px}
+.chips button,.chips a{background:transparent;border:1px solid var(--vio);color:light-dark(var(--vio),#b9adff);border-radius:20px;padding:8px 14px;min-height:40px;text-decoration:none;display:inline-flex;align-items:center;font-size:15px}
+.chips .p{background:var(--vio);color:#fff}
+.chips .w{border-color:#25d366;background:#25d366;color:#073b1c}
+.prod{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin:8px 0;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.prod b{font-weight:500;display:block}
+.prod small{color:var(--mut)}
+.prod a{background:var(--vio);color:#fff;text-decoration:none;border-radius:10px;padding:10px 14px;white-space:nowrap}
+footer{border-top:1px solid var(--line);background:var(--card);padding:10px max(4vw,12px)}
+form{display:flex;gap:8px;max-width:760px;margin:0 auto}
+input{flex:1;font:16px Inter,sans-serif;min-height:46px;border:1px solid var(--line);border-radius:12px;padding:0 14px;background:transparent;color:var(--ink)}
+form button{background:var(--vio);color:#fff;border:0;border-radius:12px;padding:0 18px;min-height:46px}
+.note{max-width:760px;margin:6px auto 0;font-size:12px;color:var(--mut);text-align:center}
+.err{color:#c0392b;font-size:13px;max-width:760px;margin:4px auto 0;min-height:0}
+</style>
+</head>
+<body>
+<header>
+<div class="dz" aria-label="Bon plan 100 % DZ"><span>BON PLAN</span><b>100 % DZ<svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="40" fill="#d21034"/><circle cx="62" cy="50" r="33" fill="#006233"/><polygon fill="#d21034" points="70,32 74.7,43.5 87,44 77.5,52 80.8,64 70,57 59.2,64 62.5,52 53,44 65.3,43.5"/></svg></b></div>
+<img class="av big" src="fennec.svg" alt="Fennec, l'assistant"><div class="t"><strong>Fennec · assistant du catalogue</strong><small>Conseil, questions, paiement, fidélité · démonstration</small></div>
+<a href="./" target="_blank" rel="noopener">Mon panier</a>
+</header>
+<main id="log" aria-live="polite"></main>
+<footer>
+<form id="f" novalidate><input id="q" placeholder="Posez votre question : paiement, formats, codes promo…" autocomplete="off" maxlength="200" aria-label="Votre question"><button type="submit">Envoyer</button></form>
+<p class="err" id="err" role="alert"></p>
+<p class="note">Assistant automatique de démonstration · aucun paiement réel</p>
+</footer>
+<script>
+{
+const P={
+p4:{pg:4,n:"ChatGPT 5 Prompts 150K+",d:"La bibliothèque géante, tous domaines, accès à vie",p:29.9},
+p5:{pg:5,n:"100 prompts pour freelances",d:"Trouver des clients, négocier, vendre vos services",p:12.9},
+p6:{pg:6,n:"100 prompts création de contenu",d:"Posts, articles, scripts vidéo, e-mails",p:12.9},
+p7a:{pg:7,n:"Cinematic Neo-Noir Prompts",d:"Images style cinéma, PDF et DOCX",p:14.9},
+p7b:{pg:7,n:"20 prompts minimalistes",d:"Style visuel constant pour livres et posts",p:7.9},
+p8a:{pg:8,n:"150 prompts fiches produits",d:"Titres SEO, descriptions, réponses aux avis",p:14.9},
+p8b:{pg:8,n:"15 prompts vidéo produit",d:"Kling, Runway, Sora, Veo",p:9.9},
+p9a:{pg:9,n:"AI-Resource : psychologue de poche",d:"Appli web et 60 prompts bien-être",p:19.9},
+p9b:{pg:9,n:"20 prompts styles visuels",d:"Mosaïque, art nouveau, noir et blanc…",p:7.9}};
+const T=[{n:"Découverte",min:0,c:"BIENVENUE5",p:5},{n:"Argent",min:30,c:"FIDELE10",p:10},{n:"Or",min:80,c:"FIDELE15",p:15},{n:"Platine",min:150,c:"FIDELE20",p:20}];
+const WA="https://wa.me/33637056038?text="+encodeURIComponent("Bonjour, j'ai une question sur le catalogue Produits Digitaux.");
+const VISIO="https://meet.jit.si/CatalogueProduitsDigitauxConseilLive";
+const eur=n=>n.toFixed(2).replace(".",",")+" €";
+const $=id=>document.getElementById(id),log=$("log");
+let quiz=null;
+function el(t,c,h){const e=document.createElement(t);if(c)e.className=c;if(h!=null)e.textContent=h;return e}
+function say(who,text){const m=el("div","m "+who),b=el("div","bub",text);if(who==="a"){const i=el("img","av");i.src="fennec.svg";i.alt="";m.appendChild(i)}m.appendChild(b);log.appendChild(m);log.scrollTop=log.scrollHeight;return b}
+function chips(list){const c=el("div","chips");list.forEach(x=>{let e;if(x.href){e=el("a",x.cls||"",x.t);e.href=x.href;e.target="_blank";e.rel="noopener"}else{e=el("button",x.cls||"",x.t);e.type="button";e.onclick=()=>{say("u",x.t);setTimeout(()=>x.go(),250)}}c.appendChild(e)});log.appendChild(c);log.scrollTop=log.scrollHeight}
+function prod(id){const x=P[id],d=el("div","prod"),l=el("div");l.appendChild(el("b","",x.n+" · "+eur(x.p)));l.appendChild(el("small","",x.d+" · page "+x.pg));const a=el("a","","Ajouter au panier");a.href="./#add-"+id;a.target="_blank";a.rel="noopener";d.append(l,a);log.appendChild(d);log.scrollTop=log.scrollHeight}
+const menu=()=>chips([{t:"Quel pack choisir ?",go:conseil},{t:"Questions fréquentes",go:faq},{t:"Payer avec PayPal ou Wise",go:paiement},{t:"Fidélité et codes promo",go:fidelite},{t:"Parler à un humain",go:humain}]);
+function accueil(pid){
+  const x=pid&&Object.values(P).find(v=>"p"+v.pg===pid);
+  say("a",x?"Bonjour ! Vous regardez la page "+x.pg+" du catalogue. Je peux vous conseiller, répondre à vos questions ou vous aider à payer.":"Bonjour et bienvenue ! Je suis Fennec, l'assistant du catalogue BON PLAN 100 % DZ. Que puis-je faire pour vous ?");
+  if(x){const ids=Object.keys(P).filter(k=>P[k].pg===x.pg);ids.forEach(prod)}
+  menu();
+}
+function conseil(){quiz={};say("a","Trois petites questions et je vous propose le pack idéal.\n1/3 · Que voulez-vous faire avec l'IA ?");
+  chips([{t:"Vendre en ligne",go:()=>q2("vente")},{t:"Trouver des clients (freelance)",go:()=>q2("free")},{t:"Créer du contenu / réseaux",go:()=>q2("contenu")},{t:"Créer des images",go:()=>q2("images")},{t:"Bien-être",go:()=>q2("bien")},{t:"Un peu de tout",go:()=>q2("tout")}])}
+function q2(b){quiz.b=b;say("a","2/3 · Votre niveau avec l'IA ?");chips([{t:"Je débute",go:()=>q3("deb")},{t:"J'ai l'habitude",go:()=>q3("conf")}])}
+function q3(n){quiz.n=n;say("a","3/3 · Votre budget ?");chips([{t:"Moins de 10 €",go:()=>reco(10)},{t:"10 à 20 €",go:()=>reco(20)},{t:"Pas de limite",go:()=>reco(999)}])}
+function reco(max){const map={vente:["p8a","p8b"],free:["p5"],contenu:["p6"],images:["p7a","p7b","p9b"],bien:["p9a"],tout:["p4","p6","p5"]};
+  let ids=map[quiz.b].filter(k=>P[k].p<=max);
+  if(!ids.length){ids=[map[quiz.b].slice().sort((a,b)=>P[a].p-P[b].p)[0]]}
+  if(quiz.n==="deb"&&quiz.b==="tout"&&max<30)ids=["p6","p5"].filter(k=>P[k].p<=max).concat(ids.filter(k=>k!=="p4")).slice(0,2);
+  ids=[...new Set(ids)].slice(0,2);
+  const over=ids.some(k=>P[k].p>max);
+  say("a",(quiz.n==="deb"?"Pour bien démarrer, ":"Pour vous, ")+"je recommande :"+(over?"\n(le pack le plus proche de votre budget)":""));
+  ids.forEach(prod);
+  say("a","Astuce : avec le code BIENVENUE5, vous avez −5 % sur votre première commande.");
+  quiz=null;chips([{t:"Autre question",go:menu},{t:"Voir tout le catalogue",go:catalogue}])}
+function catalogue(){say("a","Voici les 9 propositions du catalogue :");Object.keys(P).forEach(prod);menu()}
+function faq(){say("a","Choisissez une question :");chips([
+{t:"Quels formats je reçois ?",go:()=>{say("a","Selon le pack : PDF, DOCX ou TXT. Par exemple Neo-Noir en PDF et DOCX, les fiches produits en PDF de 24 pages + fichiers TXT. AI-Resource est une application web, sans installation.");faq2()}},
+{t:"C'est compatible avec quelles IA ?",go:()=>{say("a","ChatGPT, Claude, Gemini, Midjourney, Flux et la plupart des générateurs. Les packs vidéo visent Kling, Runway, Sora ou Veo (outils non inclus).");faq2()}},
+{t:"Quand je reçois mon fichier ?",go:()=>{say("a","La livraison est instantanée et automatique après confirmation du paiement, 24 h/24 et 7 j/7.");faq2()}},
+{t:"Accès à vie ?",go:()=>{say("a","Oui : paiement unique, le fichier est à vous et l'usage est illimité.");faq2()}},
+{t:"Comment utiliser un prompt ?",go:()=>{say("a","Copiez le prompt, remplacez les [crochets] par vos informations et collez-le dans votre IA. C'est tout !");faq2()}}])}
+function faq2(){chips([{t:"Autre question fréquente",go:faq},{t:"Menu principal",go:menu}])}
+function paiement(){say("a","Le paiement se fait à la validation du panier, avec PayPal ou Wise.");chips([
+{t:"Payer avec PayPal",go:()=>{say("a","1. Ouvrez votre panier et vérifiez le total.\n2. Appliquez votre code promo si vous en avez un.\n3. Cliquez sur « Payer avec PayPal ».\n4. Connectez-vous à PayPal ou payez par carte.\n5. Le fichier arrive automatiquement après confirmation.");pay2()}},
+{t:"Payer avec Wise",go:()=>{say("a","1. Créez votre compte Wise (gratuit), l'identité est vérifiée en quelques minutes.\n2. Ouvrez votre panier et cliquez sur « Payer avec Wise ».\n3. Payez avec votre carte Wise, ou par virement Wise en indiquant la référence de commande.\n4. Le taux de change réel et les frais sont affichés avant l'envoi.\n5. Le fichier arrive automatiquement après confirmation.");pay2()}},
+{t:"PayPal ou Wise : lequel choisir ?",go:()=>{say("a","PayPal : le plus rapide si vous avez déjà un compte ou une carte.\nWise : pratique pour payer depuis l'étranger, au taux de change réel avec des frais connus à l'avance.");pay2()}}])}
+function pay2(){chips([{t:"Ouvrir mon panier",href:"./",cls:"p"},{t:"Menu principal",go:menu}])}
+function fidelite(){let s={spent:0,orders:0};try{s=Object.assign(s,JSON.parse(localStorage.getItem("catalogue-prompts-fidelite-v1")||"{}"))}catch(e){}
+  let i=0;T.forEach((t,j)=>{if(s.spent>=t.min)i=j});const nx=T[i+1];
+  say("a","Le programme fidélité a 4 niveaux :\n• Découverte : BIENVENUE5 (−5 %)\n• Argent, dès 30 € d'achats : FIDELE10 (−10 %)\n• Or, dès 80 € : FIDELE15 (−15 %)\n• Platine, dès 150 € : FIDELE20 (−20 %)\n\nVous êtes au niveau "+T[i].n+" avec "+eur(s.spent)+" d'achats."+(nx?" Encore "+eur(nx.min-s.spent)+" pour débloquer "+nx.c+".":" Vous avez la remise maximale !")+"\n\nLes codes se saisissent dans le panier, dans « Code promo ».");
+  chips([{t:"Ouvrir mon panier",href:"./",cls:"p"},{t:"Menu principal",go:menu}])}
+function humain(){say("a","Bien sûr ! Écrivez-nous sur WhatsApp ou rejoignez la visio en direct avec votre caméra (mode test).");
+  chips([{t:"WhatsApp",href:WA,cls:"w"},{t:"Visio en direct",href:VISIO,cls:"p"},{t:"Menu principal",go:menu}])}
+const R=[
+[/(conseil|choisi|quel pack|recommand|lequel|début|debut)/,conseil],
+[/(paypal|wise|pay|paie|carte|virement|régler|regler)/,paiement],
+[/(fid[eé]li|promo|code|remise|r[ée]duc|niveau|bienvenue)/,fidelite],
+[/(humain|whatsapp|appel|visio|cam[eé]ra|conseiller|parler|contact|t[ée]l[ée]phone)/,humain],
+[/(format|pdf|docx|txt|fichier)/,()=>{say("a","Selon le pack : PDF, DOCX ou TXT. AI-Resource est une application web, sans installation.");faq2()}],
+[/(compatible|chatgpt|claude|gemini|midjourney|flux|sora|veo|kling|runway)/,()=>{say("a","Compatible ChatGPT, Claude, Gemini, Midjourney, Flux et la plupart des générateurs. Les packs vidéo visent Kling, Runway, Sora ou Veo.");faq2()}],
+[/(livr|re[cç]oi|quand|d[ée]lai)/,()=>{say("a","Livraison instantanée et automatique après confirmation du paiement, 24 h/24.");faq2()}],
+[/(prix|combien|tarif|co[uû]t|catalogue|produit|pack)/,catalogue],
+[/(image|photo|cin[ée]ma|visuel)/,()=>{say("a","Pour les images, voici nos packs :");["p7a","p7b","p9b"].forEach(prod);menu()}],
+[/(vend|amazon|marketplace|fiche|e-?commerce|boutique)/,()=>{say("a","Pour vendre en ligne :");["p8a","p8b"].forEach(prod);menu()}],
+[/(freelance|client|prospect)/,()=>{say("a","Pour les freelances :");prod("p5");menu()}],
+[/(contenu|post|r[ée]seau|instagram|tiktok|youtube|article|blog)/,()=>{say("a","Pour créer du contenu :");prod("p6");menu()}],
+[/(stress|sommeil|bien-?[eê]tre|psy|confiance)/,()=>{say("a","Pour le bien-être :");prod("p9a");menu()}],
+[/(bonjour|salut|salam|hello|coucou)/,()=>{say("a","Bonjour ! Comment puis-je vous aider ?");menu()}],
+[/(merci|thanks|choukran|shukran)/,()=>{say("a","Avec plaisir ! Bonne découverte du catalogue BON PLAN 100 % DZ.");menu()}]];
+$("f").addEventListener("submit",e=>{e.preventDefault();const v=$("q").value.trim();
+  if(!v){$("err").textContent="Écrivez votre question avant d'envoyer.";return}
+  $("err").textContent="";say("u",v);$("q").value="";const s=v.toLowerCase();
+  const hit=R.find(r=>r[0].test(s));setTimeout(()=>{if(hit)hit[1]();else{say("a","Je n'ai pas bien compris. Choisissez un sujet ci-dessous, ou parlez directement à un humain.");menu()}},300)});
+$("q").addEventListener("input",()=>{$("err").textContent=""});
+accueil((location.hash||"").slice(1));
+}
+</script>
+</body>
+</html>
