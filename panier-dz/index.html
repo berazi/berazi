@@ -29,15 +29,18 @@ button:focus-visible,a:focus-visible{outline:2px solid var(--vio);outline-offset
 .top{background:var(--dark);color:#f1eefb;padding:clamp(24px,4vw,48px) max(5vw,16px) 96px}
 .top .k{color:var(--gold);font-size:13px;letter-spacing:.04em}
 .top h1{font-size:clamp(26px,4vw,36px);margin:8px 0 10px}
-.dz{font-family:"Noto Serif",Georgia,serif;font-weight:500;font-size:clamp(40px,8vw,76px);line-height:1;margin:10px 0 4px;color:#fff;text-wrap:balance}
-.dz b{font-weight:500;color:var(--gold)}
+.dz{display:inline-flex;align-items:stretch;margin:12px 0 6px;border:3px solid #d21034;border-radius:16px;overflow:hidden;font-family:"Noto Serif",Georgia,serif;font-weight:500;font-size:clamp(30px,7vw,64px);line-height:1}
+.dz span,.dz b{display:flex;align-items:center;gap:.25em;padding:.18em .45em;font-weight:500}
+.dz span{background:#fff;color:#006233}
+.dz b{background:#006233;color:#fff}
+.dz svg{width:.8em;height:.8em;flex:none}
 .top h1 i{color:#a594ff}
 .top p{color:#c9c2e6;max-width:60ch;margin:0}
 .test{display:inline-block;margin-top:14px;font-size:13px;color:#14112a;background:var(--gold);padding:4px 12px;border-radius:20px}
 </style>
 <header class="top">
 <div class="k">Catalogue · Prompts IA · Édition 2026</div>
-<div class="dz">BON PLAN <b>100 % DZ</b></div>
+<div class="dz" role="heading" aria-level="1"><span>BON PLAN</span><b>100 % DZ<svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="40" fill="#d21034"/><circle cx="62" cy="50" r="33" fill="#006233"/><polygon fill="#d21034" points="70,32 74.7,43.5 87,44 77.5,52 80.8,64 70,57 59.2,64 62.5,52 53,44 65.3,43.5"/></svg></b></div>
 <h1>Votre <i>panier</i></h1>
 <p>Le récapitulatif de votre commande. Ajustez les quantités, puis choisissez PayPal ou Wise.</p>
 <span class="test">Démonstration · test : aucun paiement réel</span>
