@@ -1,0 +1,31 @@
+<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Appeler le Hadj</title>
+<meta name="robots" content="noindex"><meta name="referrer" content="no-referrer"><meta name="theme-color" content="#073a2e">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Le Hadj"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icone-180.png"><link rel="icon" href="icone-192.png">
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;background:#062a20;color:#fff;font-family:system-ui,sans-serif;-webkit-user-select:none;user-select:none}
+[hidden]{display:none!important}
+body{background:radial-gradient(120vw 90vh at 50% 0,#12695a,transparent),linear-gradient(#073a2e,#03140f)}
+#loin{position:fixed;inset:0;width:100%;height:100%;object-fit:contain;background:#000}.tel #loin{object-fit:cover}
+#moi{position:fixed;right:3vmin;top:3vmin;width:26vmin;aspect-ratio:3/4;object-fit:cover;border-radius:3vmin;border:3px solid #ffd27a;background:#000;transform:scaleX(-1);z-index:3}.tv #moi{width:36vmin;aspect-ratio:16/9;top:auto;bottom:4vmin;right:4vmin}
+#moi.dos{transform:none}
+main{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:6vmin;gap:3vmin;z-index:2}
+#rond{width:34vmin;height:34vmin;border-radius:50%;background:linear-gradient(#ffe6ac,#d99a35);color:#0b2a1e;display:grid;place-items:center;font-size:17vmin;font-weight:700;box-shadow:0 0 0 1vmin #ffffff22}
+.vibre #rond{animation:onde 1.4s infinite}@keyframes onde{50%{box-shadow:0 0 0 5vmin #ffd27a44}}
+h1{margin:0;font-size:8vmin;line-height:1.15;text-wrap:balance}p{margin:0;font-size:4.4vmin;color:#cfeadd;line-height:1.35;text-wrap:balance}.tv h1{font-size:9vmin}.tv p{font-size:4.6vmin}
+.rang{display:flex;gap:4vmin;flex-wrap:wrap;justify-content:center;margin-top:2vmin}
+button{font:inherit;font-weight:700;font-size:5vmin;color:#fff;border:5px solid transparent;border-radius:12vmin;padding:3vmin 8vmin;min-width:36vmin;background:#ffffff26}
+.oui{background:#1f9d55}.non{background:#b3263a}button:focus-visible,.tv button:focus{outline:0;border-color:#fff;box-shadow:0 0 6vmin #ffffff77;transform:scale(1.06)}
+#barre{position:fixed;left:0;right:0;bottom:0;padding:4vmin 3vmin calc(4vmin + env(safe-area-inset-bottom));display:flex;gap:3vmin;justify-content:center;z-index:4;background:linear-gradient(transparent,#000a)}.tel #barre button{flex:1 1 0;min-width:0;padding:3.6vmin 1vmin;font-size:4.2vmin;white-space:nowrap}
+.tv #barre{justify-content:flex-start;background:none;font-size:3.4vmin;padding:4vmin}#barre span{background:#000a;border-radius:9vmin;padding:1.6vmin 4vmin}
+#carte{background:#ffffff14;border-radius:4vmin;padding:4vmin;max-width:92vmin}#carte p{font-size:4vmin;margin-bottom:3vmin}#carte button{font-size:4.2vmin;padding:2.6vmin 6vmin;background:#ffd27a;color:#0b2a1e}
+#pose{position:fixed;inset:0;z-index:9;overflow:auto;padding:calc(24px + env(safe-area-inset-top)) 22px calc(28px + env(safe-area-inset-bottom));background:radial-gradient(120vw 60vh at 50% 0,#12695a,transparent),#062a20}
+#pose>div{max-width:460px;margin:auto}#pose h1{font-size:30px;text-align:center;margin:14px 0 6px}#pose p{font-size:17px;text-align:center;margin:0 0 20px}#pose img.ic{display:block;width:84px;height:84px;margin:0 auto;border-radius:20px}
+#pose ol{list-style:none;padding:0;margin:0 0 22px;counter-reset:e}#pose li{counter-increment:e;background:#ffffff16;border-radius:18px;padding:16px 16px 16px 60px;margin-bottom:12px;font-size:18px;line-height:1.4;position:relative}#pose li:before{content:counter(e);position:absolute;left:16px;top:15px;width:30px;height:30px;border-radius:50%;background:#ffd27a;color:#0b2a1e;font-weight:700;display:grid;place-items:center}
+#pose li svg{width:22px;height:22px;vertical-align:-4px}#pose a,#pose button{display:block;width:100%;text-align:center;text-decoration:none;font:700 18px system-ui;border:0;border-radius:16px;padding:16px;margin:12px 0 0;min-width:0;background:#ffd27a;color:#0b2a1e}#pose .vide{background:#ffffff1f;color:#fff}#pose input{width:100%;font:16px system-ui;padding:14px;border-radius:14px;border:0}
+</style></head><body>
+<video id="loin" autoplay playsinline hidden></video><video id="moi" autoplay playsinline muted hidden></video>
+<main id="ecran"><div id="rond"></div><h1 id="t"></h1><p id="p"></p><div class="rang" id="b"></div><div id="carte" hidden></div></main>
+<div id="barre" hidden></div>
+<div id="pose" hidden></div>
+<script src="appel.js"></script></body></html>

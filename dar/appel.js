@@ -1,0 +1,82 @@
+// La page d'appel (iPhone, et Android sans installer). Elle ne contient aucune clé : tout vient du lien personnel.
+// Les relais ne voient que du texte chiffré ; l'image et le son vont directement du téléphone à la télé.
+(async()=>{
+const VAPID='BFxIvsf3nxOYHOL4REa8rYlmthmjURJi0rV_WEJ7lAUxiNYV9tu1pwBxf6zqlj4Blv9jzGPgqiPvoYysXKXmUwg',RELAIS=window.RELAIS_ESSAI||['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt'];
+const q=i=>document.getElementById(i),T=new TextEncoder(),D=new TextDecoder();
+const iOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1),android=/Android/.test(navigator.userAgent);
+const installee=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+const lire=k=>{try{return localStorage.getItem(k)||''}catch{return''}},garder=(k,v)=>{try{localStorage.setItem(k,v)}catch{}};
+const valable=t=>/([0-9a-f]{32})(?:\.([^#\s]*))?/.exec(t||'');
+
+// ---------- Le lien personnel ----------
+// Sur iPhone, l'appli posée sur l'écran d'accueil a sa propre mémoire : on garde le lien à plusieurs endroits.
+async function lien(){
+ let v=valable(location.hash)||valable(lire('jeton'))||valable((document.cookie.match(/(?:^|; )dar=([^;]*)/)||[])[1]&&decodeURIComponent(document.cookie.match(/(?:^|; )dar=([^;]*)/)[1]));
+ if(!v)try{const r=await(await caches.open('dar')).match('jeton');if(r)v=valable(await r.text())}catch{}
+ return v}
+async function retenir(t){garder('jeton',t);document.cookie='dar='+encodeURIComponent(t)+';max-age=31536000;path='+location.pathname+';secure;samesite=strict';try{await(await caches.open('dar')).put('jeton',new Response(t))}catch{}
+ if(location.hash.slice(1)!==t)history.replaceState(null,'','#'+t)}
+const montrer=h=>{q('ecran').hidden=true;q('pose').hidden=false;q('pose').innerHTML='<div><img class="ic" src="icone-180.png" alt="">'+h+'</div>'};
+function demander(){montrer('<h1>Appeler le Hadj</h1><p>Colle ici le lien personnel reçu sur WhatsApp.</p><input id="colle" autocapitalize="off" autocorrect="off" placeholder="https://…"><button id="va">Continuer</button>');
+ q('va').onclick=()=>{const v=valable(q('colle').value);if(v){location.hash=v[0];location.reload()}else q('colle').value=''}}
+const v=await lien();if(!v)return demander();
+await retenir(v[0]);const jeton=v[1];let prenom='';try{prenom=decodeURIComponent(v[2]||'').replace(/[^\p{L} -]/gu,'').slice(0,14)}catch{}
+
+// ---------- Installation ----------
+const partage='<svg viewBox="0 0 24 24" fill="none" stroke="#ffd27a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3M8 7l4-4 4 4M7 11H5v10h14V11h-2"/></svg>';
+if(!installee&&!sessionStorage.getItem('sans')&&(iOS||android)){
+ const salam='<h1>Salam'+(prenom?' '+prenom:'')+' !</h1>';
+ await new Promise(suite=>{
+  if(iOS)montrer(salam+'<p>Pose l\'appli sur ton iPhone, pour appeler le Hadj et recevoir ses appels.</p><ol><li>Dans <b>Safari</b>, touche Partager '+partage+' (parfois caché derrière les trois points).</li><li>Descends et touche <b>Sur l\'écran d\'accueil</b>, puis <b>Ajouter</b>.</li><li>Ouvre la nouvelle icône <b>Le Hadj</b> et suis le bouton jaune.</li></ol><button class="vide" id="sans">Appeler sans installer</button>');
+  else montrer(salam+'<p>Installe l\'appli pour que ton téléphone sonne quand le Hadj t\'appelle.</p><ol><li><b>Télécharge</b> l\'appli, puis ouvre le fichier et installe-le. Le téléphone prévient qu\'il ne vient pas du Play Store, c\'est normal.</li><li>Reviens sur cette page et touche <b>Relier l\'appli</b>.</li></ol><a href="appeler-le-hadj.apk" download>1. Télécharger l\'appli</a><a href="intent://relier/'+jeton+'#Intent;scheme=darmansour;package=fr.darmansour.khalida;end">2. Relier l\'appli</a><button class="vide" id="sans">Appeler sans installer</button>');
+  q('sans').onclick=()=>{sessionStorage.setItem('sans','1');suite()}});
+}
+q('pose').hidden=true;q('ecran').hidden=false;
+if(!window.RTCPeerConnection||!window.CompressionStream||!crypto.subtle)return montrer('<h1>Téléphone trop ancien</h1><p>Mets à jour ton téléphone (iOS 16.4 au minimum), puis rouvre ce lien.</p>');
+
+// ---------- Chiffrement, le même que sur la télé ----------
+const hache=async t=>new Uint8Array(await crypto.subtle.digest('SHA-256',T.encode(t+':'+jeton))),hexa=(b,n)=>[...b.slice(0,n)].map(x=>x.toString(16).padStart(2,'0')).join('');
+const CANAL='dar/dar-v-'+hexa(await hache('visio'),14),CLE=await crypto.subtle.importKey('raw',await hache('cle'),'AES-GCM',false,['encrypt','decrypt']);
+const passer=async(b,f)=>new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(f)).arrayBuffer());
+const b64=b=>{let s='';for(let i=0;i<b.length;i+=8192)s+=String.fromCharCode(...b.subarray(i,i+8192));return btoa(s)},d64=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0));
+async function chiffrer(o){const iv=crypto.getRandomValues(new Uint8Array(12)),x=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},CLE,await passer(T.encode(JSON.stringify(o)),new CompressionStream('deflate-raw')))),r=new Uint8Array(12+x.length);r.set(iv);r.set(x,12);return b64(r)}
+async function dechiffrer(t){try{const a=d64(t);return JSON.parse(D.decode(await passer(new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:a.slice(0,12)},CLE,a.slice(12))),new DecompressionStream('deflate-raw'))))}catch{return null}}
+
+// ---------- Les deux relais ----------
+const vus=[],file=[];
+async function arrive(t){if(vus.includes(t))return;vus.push(t);if(vus.length>60)vus.shift();const m=await dechiffrer(t);if(!m||m.q!=='tv'||Math.abs(Date.now()-m.h)>180000)return;window.recu?.(m)}
+class Relais{
+ constructor(u){this.u=u;this.essais=0;this.ouvrir()}
+ ouvrir(){clearTimeout(this.t);clearInterval(this.p);this.pret=false;this.tampon=new Uint8Array(0);const w=this.w=new WebSocket(this.u,'mqtt');w.binaryType='arraybuffer';
+  w.onopen=()=>this.paquet(0x10,[...this.mot('MQTT'),4,2,0,90,...this.mot('dar'+hexa(crypto.getRandomValues(new Uint8Array(9)),9))]);
+  w.onmessage=e=>{if(w===this.w)this.lire(new Uint8Array(e.data))};
+  w.onclose=()=>{if(w!==this.w)return;this.pret=false;clearInterval(this.p);if(document.visibilityState==='visible'||etat!=='repos')this.t=setTimeout(()=>this.ouvrir(),Math.min(15000,1000*2**this.essais++))}}
+ mot(t){const b=T.encode(t);return[b.length>>8,b.length&255,...b]}
+ paquet(type,c){const l=[];let n=c.length;do{const x=n%128;n=n>>7;l.push(n?x|128:x)}while(n);try{this.w.send(new Uint8Array([type,...l,...c]))}catch{}}
+ lire(b){const t=new Uint8Array(this.tampon.length+b.length);t.set(this.tampon);t.set(b,this.tampon.length);let i=0;
+  for(;;){let n=0,m=1,j=i+1,x;if(j>=t.length)break;do{x=t[j++];n+=(x&127)*m;m*=128}while(x&128&&j<t.length);if(x&128||j+n>t.length)break;this.recu(t[i],t.slice(j,j+n));i=j+n}
+  this.tampon=t.slice(i)}
+ recu(type,d){if(type>>4===2&&d[1]===0)this.paquet(0x82,[0,1,...this.mot(CANAL+'/tel'),0]);
+  else if(type>>4===9){this.pret=true;this.essais=0;this.p=setInterval(()=>this.paquet(0xC0,[]),30000);pretes()}
+  else if(type>>4===3){const l=d[0]<<8|d[1];arrive(D.decode(d.slice(2+l+(type&6?2:0))))}}
+ envoyer(t){if(this.pret)this.paquet(0x30,[...this.mot(CANAL+'/tv'),...T.encode(t)]);return this.pret}
+}
+let derniere=0;
+async function poster(o){const t=await chiffrer({...o,q:'tel',h:Date.now()});let ok=false;for(const r of relais)ok=r.envoyer(t)||ok;if(!ok&&o.k!=='salut'){file.push([Date.now(),t]);if(file.length>10)file.shift()}}
+function pretes(){for(const[h,t]of file.splice(0))if(Date.now()-h<20000)relais.forEach(r=>r.envoyer(t));poster({k:'salut'});if(Date.now()-derniere>6e4){derniere=Date.now();abonnement()}}
+var etat='repos';const relais=RELAIS.map(u=>new Relais(u));
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState!=='visible')return;for(const r of relais)if(r.w.readyState>1){r.essais=0;r.ouvrir()}else if(r.pret)poster({k:'salut'});window.revenir?.()});
+
+// ---------- Notifications ----------
+const sw=await navigator.serviceWorker?.register('sw.js').catch(()=>null);
+const possible=()=>!!(sw?.pushManager&&window.Notification);
+async function abonnement(){try{const a=possible()&&Notification.permission==='granted'&&await sw.pushManager.getSubscription();if(a)poster({k:'push',d:JSON.stringify(a)})}catch{}}
+async function abonner(){try{if(await Notification.requestPermission()!=='granted')return revenir();await navigator.serviceWorker.ready;const c=d64(VAPID.replace(/-/g,'+').replace(/_/g,'/')+'=');
+  if(!await sw.pushManager.getSubscription())await sw.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:c});await abonnement()}catch(e){console.warn('notification '+e)}revenir()}
+
+window.Pont={role:()=>'tel',depart:()=>'',envoyer:j=>poster(JSON.parse(j)),occupe:x=>{etat=x?'appel':'repos'},alerter(){},manque(){},repeter:()=>true,finir(){revenir()},
+ manqueQuoi:()=>possible()&&Notification.permission==='default'?'notif':possible()&&Notification.permission==='denied'?'refus':'',
+ carte:q=>({notif:['Pour être prévenu quand le Hadj t\'appelle.','Recevoir ses appels'],refus:['Les notifications sont coupées. Va dans Réglages > Notifications > Le Hadj pour les autoriser.','D\'accord']})[q],
+ preparer:q=>{if(q==='notif')abonner()}};
+const s=document.createElement('script');s.src='visio.js';document.body.append(s);
+})();
