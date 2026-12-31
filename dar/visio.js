@@ -3,7 +3,7 @@
 const $=i=>document.getElementById(i),R=Pont.role(),TV=R==='tv',NOM=TV?Pont.nom?.()||'Khalida':'',LUI=TV?NOM:'Le Hadj';
 document.body.className=R;
 let etat='repos',vu=false,s='',offre=null,pc=null,flux=null,face='user',minuteur=0,attente=0,coupure=0,rappel=0,encore=0,sonnerie=0,son=null,muet=false,parle=false;
-const dire=(t,p='',boutons=[],vibre=false)=>{$('ecran').hidden=false;$('t').textContent=t;$('p').textContent=p;document.body.classList.toggle('vibre',vibre);$('rond').textContent=TV?NOM[0].toUpperCase():'H';$('carte').hidden=true;
+const dire=(t,p='',boutons=[],vibre=false)=>{$('ecran').hidden=false;$('t').textContent=t;$('p').textContent=p;document.body.classList.toggle('vibre',vibre);const ph=TV&&Pont.photo?.();$('rond').textContent=ph?'':TV?NOM[0].toUpperCase():'H';$('rond').style.background=ph?`center/cover url(${ph})`:'';$('carte').hidden=true;
  $('b').innerHTML='';for(const[n,c,f]of boutons){const b=document.createElement('button');b.textContent=n;b.className=c;b.onclick=f;$('b').append(b)}$('b').firstChild?.focus()};
 const envoyer=(k,d)=>Pont.envoyer(JSON.stringify({k,s,...(d?{d}:{})}));
 
@@ -15,6 +15,7 @@ function taire(){clearInterval(sonnerie);sonnerie=0;if(!TV)Pont.sonnerie?.(false
 async function camera(){
  const a={echoCancellation:true,noiseSuppression:true,autoGainControl:true},v=TV?{width:{ideal:960},height:{ideal:540},frameRate:{ideal:20,max:25}}:{width:{ideal:1280},height:{ideal:720},frameRate:{ideal:24,max:30},facingMode:face};
  for(const c of[{audio:a,video:v},{audio:a,video:true},{video:v},{audio:a}]){try{flux=await navigator.mediaDevices.getUserMedia(c);break}catch(e){console.warn('camera '+e.name)}}
+ if(TV)Pont.webcam?.(!!flux?.getVideoTracks().length);
  const m=$('moi');if(flux?.getVideoTracks().length){m.srcObject=flux;m.hidden=false;m.className=face==='user'?'':'dos'}
 }
 function liaison(){
@@ -57,6 +58,7 @@ async function repondre(){
 function enLigne(){
  if(etat==='enligne')return;etat='enligne';parle=true;clearTimeout(minuteur);clearTimeout(attente);taire();debit();document.body.classList.remove('vibre');$('ecran').hidden=true;$('loin').hidden=false;$('loin').play().catch(()=>{});
  const b=$('barre');b.hidden=false;b.innerHTML='';
+ if(TV&&!flux?.getVideoTracks().length){b.innerHTML='<span>La webcam est débranchée : on ne vous voit pas. Rebranchez-la, puis rappelez. Retour : raccrocher</span>';return}
  if(TV){b.innerHTML='<span>Retour : raccrocher</span>';setTimeout(()=>{if(etat==='enligne')b.hidden=true},8000);return}
  for(const[n,c,f]of[['Raccrocher','non',()=>raccrocher()],['Micro','',e=>{muet=!muet;flux?.getAudioTracks().forEach(t=>t.enabled=!muet);e.target.textContent=muet?'Micro coupé':'Micro'}],['Tourner','',tourner]]){const x=document.createElement('button');x.textContent=n;x.className=c;x.onclick=f;b.append(x)}
 }
