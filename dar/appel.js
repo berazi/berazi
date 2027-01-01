@@ -90,15 +90,27 @@ function photos(){
  const sur=nom.replace(/[<>&"]/g,''),tel=hexa(crypto.getRandomValues(new Uint8Array(6)),6),cle='photos:'+nom;
  document.title='Photos pour la télé';
  if(!nom)return montrer('<h1>Photos pour la télé</h1><p>Ce lien a changé. Sur la télé, ouvre « Nos photos », choisis ta porte et scanne le nouveau carré.</p>');
- montrer(`<h1>Salam ${sur} !</h1><p id="pe">Connexion à la télé…</p><div id="pc" hidden><input id="pn" type="text" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="••••" aria-label="Code à 4 chiffres" style="text-align:center;font-size:34px;letter-spacing:14px;-webkit-text-security:disc"><button id="pv">Valider</button></div><div id="px" hidden><input type="file" id="pf" accept="image/*" multiple hidden><button id="pb">Choisir des photos</button><button id="ps" class="vide">Envoyer ce lien à ${sur}</button></div><p style="margin-top:22px;font-size:15px">Les photos sont chiffrées pendant l'envoi et gardées seulement dans la box.</p>`);
+ montrer(`<h1>Salam ${sur} !</h1><p id="pe">Connexion à la télé…</p><div id="pc" hidden><input id="pn" type="text" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="••••" aria-label="Code à 4 chiffres" style="text-align:center;font-size:34px;letter-spacing:14px;-webkit-text-security:disc"><button id="pv">Valider</button></div><div id="px" hidden><input type="file" id="pf" accept="image/*" multiple hidden><button id="pb">Choisir des photos</button><button id="ps" class="vide">Envoyer ce lien à ${sur}</button><h2 id="gt" hidden></h2><div id="gal" class="gal"></div></div><div id="grand" hidden></div><p style="margin-top:22px;font-size:15px">Les photos sont chiffrées pendant l'envoi et gardées seulement dans la box.</p>`);
  const e=q('pe'),f=q('pf'),att={};let la=0,occupe=false,code=lire(cle),etat='',essai='';
  const hash=async c=>hexa(new Uint8Array(await crypto.subtle.digest('SHA-256',T.encode('photos:'+nom+':'+c))),32);
  const ecrire=(o)=>poster({...o,de:nom,c:tel,code});
  function voir(x){if(x===etat&&x!=='faux')return;etat=x;q('pc').hidden=!['nouveau','code','faux','attente'].includes(x);q('px').hidden=x!=='ok';
   e.textContent={ok:'La télé est prête.',nouveau:'Choisis un code à 4 chiffres. Il protège tes photos : garde-le pour toi.',code:'Tape ton code à 4 chiffres.',faux:'Ce n\'est pas le bon code. Oublié ? Miloud peut le remettre à zéro.',attente:'Trop d\'essais. Attends une minute.',inconnu:'Cette porte n\'existe plus sur la télé.',absent:'La télé ne répond pas. Elle est peut-être éteinte. Garde cette page ouverte.'}[x];
   if(!q('pc').hidden)q('pn').value=''}
- window.recu=m=>{if(m.k==='recu'&&att[m.p]){la=Date.now();return att[m.p](m)}if(m.k!=='la'||m.c!==tel)return;la=Date.now();
-  if(m.droit==='ok'){if(code)garder(cle,code);voir('ok')}else if(m.droit==='faux'){code='';garder(cle,'');voir(essai?'faux':'code');essai=''}else if(!occupe&&!(etat==='faux'&&m.droit==='code'))voir(m.droit)};
+ window.recu=m=>{const g=rep[m.k==='vue'?m.f+m.mini+m.i:m.k==='ote'?'ote'+m.f:m.k];if(g&&m.c===tel){la=Date.now();return g(m)}if(m.k==='recu'&&att[m.p]){la=Date.now();return att[m.p](m)}if(m.k!=='la'||m.c!==tel)return;la=Date.now();
+  if(m.droit==='ok'){if(code)garder(cle,code);voir('ok');if(!galerie)lister()}else if(m.droit==='faux'){code='';garder(cle,'');voir(essai?'faux':'code');essai=''}else if(!occupe&&!(etat==='faux'&&m.droit==='code'))voir(m.droit)};
+ let galerie=null;const rep={};// la galerie : la box garde les photos, le téléphone ne fait que les regarder
+ const demander=(cle,o,ms=7000)=>new Promise(async r=>{for(let t=0;t<3;t++){const m=await new Promise(f=>{const h=setTimeout(()=>f(null),ms);rep[cle]=x=>{clearTimeout(h);f(x)};ecrire(o)});if(m){delete rep[cle];return r(m)}}delete rep[cle];r(null)});
+ async function image(f,mini){const l=[];for(let i=0,n=1;i<n;i++){const m=await demander(f+mini+i,{k:'voir',f,mini,i});if(!m)return'';n=m.n;l.push(d64(m.d))}return URL.createObjectURL(new Blob(l,{type:'image/jpeg'}))}
+ const petites={};let tour=Promise.resolve();
+ const oeil=new IntersectionObserver(l=>l.forEach(x=>{if(!x.isIntersecting)return;oeil.unobserve(x.target);const b=x.target,f=b.dataset.f;tour=tour.then(async()=>{if(!b.isConnected)return;const u=petites[f]||=await image(f,true);if(u)b.style.backgroundImage=`url(${u})`;else delete petites[f]})}),{rootMargin:'150px'});
+ async function lister(){galerie||=[];const m=await demander('liste',{k:'liste'});if(!m){galerie=null;return}galerie=m.l;dessiner()}
+ function dessiner(){const g=q('gal');g.textContent='';q('gt').hidden=!galerie.length;q('gt').textContent=galerie.length>1?`Les ${galerie.length} photos de la télé`:'La photo de la télé';
+  for(const[f,de]of galerie){const b=document.createElement('button');b.dataset.f=f;b.setAttribute('aria-label',de?'Photo envoyée par '+de:'Photo');if(de){const i=document.createElement('i');i.textContent=de;b.append(i)}if(petites[f])b.style.backgroundImage=`url(${petites[f]})`;else oeil.observe(b);b.onclick=()=>grande(f,de);g.append(b)}}
+ async function grande(f,de){const z=q('grand'),mienne=de===nom||nom==='Miloud';z.hidden=false;z.innerHTML='<img alt=""><p></p><button id="gx" hidden></button><button id="gf" class="vide">Fermer</button>';const p=z.querySelector('p'),im=z.querySelector('img'),x=q('gx');let sur2=false;im.src=petites[f]||'icone-180.png';p.textContent='Chargement…';z.dataset.f=f;
+  const fermer=()=>{z.hidden=true;z.dataset.f='';z.innerHTML=''};q('gf').onclick=fermer;x.hidden=!mienne;x.textContent='Supprimer de la télé';
+  x.onclick=async()=>{if(!sur2){sur2=true;x.textContent='Oui, supprimer pour toujours';q('gf').textContent='Non, la garder';return}x.disabled=true;p.textContent='Suppression…';const m=await demander('ote'+f,{k:'oter',f});if(z.dataset.f!==f)return;if(m?.ok){galerie=galerie.filter(a=>a[0]!==f);dessiner();fermer();e.textContent='La photo est supprimée.'}else{x.disabled=false;p.textContent='La télé n\'a pas confirmé. Réessaie.'}};
+  const u=await image(f,false);if(z.dataset.f!==f)return;if(u){im.src=u;im.onload=()=>URL.revokeObjectURL(u)}p.textContent=u?(de?'Envoyée par '+de:''):'La photo n\'est pas arrivée. Réessaie.'}
  const salut=()=>{if(occupe)return;ecrire({k:'bonjour'});if(Date.now()-la>16000)voir('absent')};
  la=Date.now();setTimeout(salut,1200);setInterval(salut,5000);
  q('pv').onclick=async()=>{const c=q('pn').value.trim();if(!/^\d{4}$/.test(c)){e.textContent='Il faut 4 chiffres.';return}essai=c;const neuf=etat==='nouveau';code=await hash(c);e.textContent='Vérification…';ecrire({k:neuf?'choisir':'bonjour'})};
@@ -112,6 +124,6 @@ function photos(){
   delete att[p];if(!fin.ok)throw 1}
  f.onchange=async()=>{const l=[...f.files];f.value='';if(!l.length)return;occupe=true;q('pb').disabled=true;let ok=0,non=0;
   for(const[i,x]of l.entries()){try{await envoyer(x,c=>{e.textContent=`Photo ${i+1} sur ${l.length} : ${c} %`});ok++}catch{non++}}
-  occupe=false;q('pb').disabled=false;la=Date.now();e.textContent=(ok?ok+(ok>1?' photos sont sur la télé. ':' photo est sur la télé. '):'')+(non?non+(non>1?' photos ne sont pas passées.':' photo n\'est pas passée.')+' Réessaie.':'')};
+  occupe=false;q('pb').disabled=false;if(ok)lister();la=Date.now();e.textContent=(ok?ok+(ok>1?' photos sont sur la télé. ':' photo est sur la télé. '):'')+(non?non+(non>1?' photos ne sont pas passées.':' photo n\'est pas passée.')+' Réessaie.':'')};
 }
 })();

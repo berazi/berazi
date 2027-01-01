@@ -23,9 +23,10 @@ button{font:inherit;font-weight:700;font-size:5vmin;color:#fff;border:5px solid 
 #pose>div{max-width:460px;margin:auto}#pose h1{font-size:30px;text-align:center;margin:14px 0 6px}#pose p{font-size:17px;text-align:center;margin:0 0 20px}#pose img.ic{display:block;width:84px;height:84px;margin:0 auto;border-radius:20px}
 #pose ol{list-style:none;padding:0;margin:0 0 22px;counter-reset:e}#pose li{counter-increment:e;background:#ffffff16;border-radius:18px;padding:16px 16px 16px 60px;margin-bottom:12px;font-size:18px;line-height:1.4;position:relative}#pose li:before{content:counter(e);position:absolute;left:16px;top:15px;width:30px;height:30px;border-radius:50%;background:#ffd27a;color:#0b2a1e;font-weight:700;display:grid;place-items:center}
 #pose li svg{width:22px;height:22px;vertical-align:-4px}#pose a,#pose button{display:block;width:100%;text-align:center;text-decoration:none;font:700 18px system-ui;border:0;border-radius:16px;padding:16px;margin:12px 0 0;min-width:0;background:#ffd27a;color:#0b2a1e}#pose .vide{background:#ffffff1f;color:#fff}#pose input{width:100%;font:16px system-ui;padding:14px;border-radius:14px;border:0}
+#pose .gal{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:22px}#pose .gal button{margin:0;padding:0;aspect-ratio:1;border-radius:12px;background:#ffffff1c center/cover;position:relative;overflow:hidden}#pose .gal i{position:absolute;left:0;right:0;bottom:0;padding:14px 6px 5px;font:600 13px system-ui;color:#fff;background:linear-gradient(transparent,#000b)}#pose h2{font-size:20px;text-align:center;margin:30px 0 0}#grand{position:fixed;inset:0;z-index:20;background:#03140f;display:flex;flex-direction:column;padding:calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom))}#grand img{flex:1;min-height:0;width:100%;object-fit:contain}#pose #grand p{margin:12px 0 0}
 </style></head><body>
 <video id="loin" autoplay playsinline hidden></video><video id="moi" autoplay playsinline muted hidden></video>
 <main id="ecran"><div id="rond"></div><h1 id="t"></h1><p id="p"></p><div class="rang" id="b"></div><div id="carte" hidden></div></main>
 <div id="barre" hidden></div>
 <div id="pose" hidden></div>
-<script src="appel.js?v=9"></script></body></html>
+<script src="appel.js?v=10"></script></body></html>
