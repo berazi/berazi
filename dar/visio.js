@@ -1,6 +1,6 @@
-// Appel vidéo entre la télé du Hadj ("tv") et le téléphone de Khalida ("tel"). Même fichier des deux côtés.
+// Appel vidéo entre la télé de Hadj ("tv") et le téléphone de Khalida ("tel"). Même fichier des deux côtés.
 // Le fil chiffré (Pont.envoyer / recu) ne porte que la mise en relation ; l'image et le son vont directement d'un appareil à l'autre.
-const $=i=>document.getElementById(i),R=Pont.role(),TV=R==='tv',NOM=TV?Pont.nom?.()||'Khalida':'',LUI=TV?NOM:'Le Hadj';
+const $=i=>document.getElementById(i),R=Pont.role(),TV=R==='tv',NOM=TV?Pont.nom?.()||'Khalida':'',LUI=TV?NOM:'Hadj';
 document.body.className=R;
 let etat='repos',vu=false,s='',offre=null,pc=null,flux=null,face='user',minuteur=0,attente=0,coupure=0,rappel=0,encore=0,sonnerie=0,son=null,muet=false,parle=false;
 const dire=(t,p='',boutons=[],vibre=false)=>{$('ecran').hidden=false;$('t').textContent=t;$('p').textContent=p;document.body.classList.toggle('vibre',vibre);const ph=TV&&Pont.photo?.();$('rond').textContent=ph?'':TV?NOM[0].toUpperCase():'H';$('rond').style.background=ph?`center/cover url(${ph})`:'';$('carte').hidden=true;
@@ -65,7 +65,7 @@ async function appeler(){
  await camera();if(s!==mien||etat!=='appel')return;liaison();await pc.setLocalDescription(await pc.createOffer());await adresses();if(s!==mien||etat!=='appel')return;
  envoyer('appel',pc.localDescription.sdp);sonner(true);$('p').textContent=TV?'On prévient son téléphone. Laissez-lui le temps de répondre.':'Connexion à la télé…';
  attente=setTimeout(()=>{if(etat==='appel'&&!TV&&$('p').textContent.startsWith('Connexion'))$('p').textContent='La télé ne répond pas. Elle est peut-être éteinte.'},9000);
- minuteur=setTimeout(()=>{if(etat!=='appel')return;envoyer('fin');if(TV)Pont.alerter('manque');finir(TV?NOM+' n\'a pas répondu.':'Le Hadj n\'a pas répondu.',true,TV?NOM+' vous rappellera, inch\'Allah.':vu?'Il verra ton appel manqué sur la télé.':'Sa télé est peut-être éteinte. Réessaie plus tard.')},60000);
+ minuteur=setTimeout(()=>{if(etat!=='appel')return;envoyer('fin');if(TV)Pont.alerter('manque');finir(TV?NOM+' n\'a pas répondu.':'Hadj n\'a pas répondu.',true,TV?NOM+' vous rappellera, inch\'Allah.':vu?'Il verra ton appel manqué sur la télé.':'Sa télé est peut-être éteinte. Réessaie plus tard.')},60000);
  // Son appli sonne d'elle-même ; si elle ne répond pas vite, on passe par la notification.
  if(Pont.repeter?.())encore=setInterval(()=>{if(etat==='appel'&&!vu)envoyer('appel',pc.localDescription.sdp);else clearInterval(encore)},5000);
  if(TV)rappel=setTimeout(function insister(){if(etat!=='appel'||vu)return;Pont.alerter('appel');rappel=setTimeout(insister,18000)},4000);
@@ -102,7 +102,7 @@ async function tourner(){
 function raccrocher(){if(etat==='repos'||etat==='fin')return TV?Pont.finir():accueil();envoyer(etat==='sonne'?'refus':'fin');finir('Appel terminé',false)}
 function nettoyer(){clearTimeout(rappel);clearInterval(encore);clearTimeout(minuteur);clearTimeout(attente);clearTimeout(coupure);taire();const p=pc;pc=null;p?.close();flux?.getTracks().forEach(t=>t.stop());flux=null;offre=null;muet=false;for(const i of['loin','moi']){$(i).srcObject=null;$(i).hidden=true}$('barre').hidden=true}
 function finir(t,long,p=''){nettoyer();etat='fin';dire(t,p,TV?[['Fermer','',()=>Pont.finir()]]:[['OK','oui',accueil]]);if(!TV)Pont.occupe(false);const x=s;setTimeout(()=>{if(etat==='fin'&&s===x)TV?Pont.finir():accueil()},long?9000:2500)}
-function accueil(){etat='repos';Pont.occupe(false);dire('Appeler le Hadj','Sa télé sonne, il répond avec la télécommande.',[['Appeler','oui',appeler]]);
+function accueil(){etat='repos';Pont.occupe(false);dire('Appeler Hadj','Sa télé sonne, il répond avec la télécommande.',[['Appeler','oui',appeler]]);
  const q=Pont.manqueQuoi?.();if(q){const[x,n]=Pont.carte?.(q)||{relier:['Dernière étape : rouvre le lien reçu sur WhatsApp et touche « Relier l\'appli ».','Ouvrir la page'],autoriser:['Pour qu\'il te voie et t\'entende, autorise la caméra et le micro.','Autoriser'],installer:['Par sécurité, si l\'appli s\'endort : installe l\'appli gratuite ntfy, puis reviens ici.','Installer ntfy'],abonner:['Dernière étape, pour ne manquer aucun appel.','Recevoir ses appels'],dessus:['Pour que l\'appel s\'ouvre tout seul : trouve « Appeler le Hadj » et active-le.','Ouvrir tout seul'],batterie:['Laisse l\'appli écouter quand l\'écran est éteint.','Autoriser']}[q];$('carte').hidden=false;$('carte').innerHTML=`<p>${x}</p><button>${n}</button>`;$('carte').querySelector('button').onclick=()=>Pont.preparer(q)}}
 window.revenir=()=>{if(etat==='repos'&&!TV)accueil()};
 
@@ -112,7 +112,7 @@ window.recu=j=>{const m=typeof j==='string'?JSON.parse(j):j;
  if(m.k==='appel')return sonne(m);if(m.s!==s)return;
  if(m.k==='sonne'&&etat==='appel'){vu=true;clearTimeout(attente);$('p').textContent=TV?'Ça sonne…':'Ça sonne chez lui…'}
  else if(m.k==='reponse'&&etat==='appel'&&pc){etat='liaison';clearTimeout(minuteur);taire();$('p').textContent='Connexion…';pc.setRemoteDescription({type:'answer',sdp:m.d}).catch(e=>console.warn('sdp '+e));minuteur=setTimeout(()=>{if(etat==='liaison'){envoyer('fin');finir('La connexion n\'a pas pu se faire.',true)}},30000)}
- else if(m.k==='refus')finir(TV?NOM+' ne peut pas répondre.':'Le Hadj ne peut pas répondre.',true);
+ else if(m.k==='refus')finir(TV?NOM+' ne peut pas répondre.':'Hadj ne peut pas répondre.',true);
  else if(m.k==='occupe')finir('Déjà en ligne',true,'Réessaie dans un moment.');
  else if(m.k==='fin'){if(etat==='sonne')manque();else if(etat!=='fin'&&etat!=='repos')finir('Appel terminé',true)}};
 window.retour=()=>{if(etat==='essai')nettoyer();if(etat==='repos'||etat==='essai')Pont.finir();else raccrocher()};

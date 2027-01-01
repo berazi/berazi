@@ -18,7 +18,7 @@ async function lien(){
 async function retenir(t){garder('jeton',t);document.cookie='dar='+encodeURIComponent(t)+';max-age=31536000;path='+location.pathname+';secure;samesite=strict';try{await(await caches.open('dar')).put('jeton',new Response(t))}catch{}
  if(location.hash.slice(1)!==t)history.replaceState(null,'','#'+t)}
 const montrer=h=>{q('ecran').hidden=true;q('pose').hidden=false;q('pose').innerHTML='<div><img class="ic" src="icone-180.png" alt="">'+h+'</div>'};
-function demander(){montrer('<h1>Appeler le Hadj</h1><p>Colle ici le lien personnel reçu sur WhatsApp.</p><input id="colle" autocapitalize="off" autocorrect="off" placeholder="https://…"><button id="va">Continuer</button>');
+function demander(){montrer('<h1>Appeler Hadj</h1><p>Colle ici le lien personnel reçu sur WhatsApp.</p><input id="colle" autocapitalize="off" autocorrect="off" placeholder="https://…"><button id="va">Continuer</button>');
  q('va').onclick=()=>{const v=valable(q('colle').value);if(v){location.hash=v[0];location.reload()}else q('colle').value=''}}
 if(/\.Photos/.test(lire('jeton'))){try{localStorage.removeItem('jeton')}catch{}document.cookie='dar=;max-age=0;path='+location.pathname;try{await(await caches.open('dar')).delete('jeton')}catch{}}// laissé par l'ancienne page
 const v=depot||await lien();if(!v)return demander();
@@ -29,8 +29,8 @@ const partage='<svg viewBox="0 0 24 24" fill="none" stroke="#ffd27a" stroke-widt
 if(!depot&&!installee&&!sessionStorage.getItem('sans')&&(iOS||android)){
  const salam='<h1>Salam'+(prenom?' '+prenom:'')+' !</h1>';
  await new Promise(suite=>{
-  if(iOS)montrer(salam+'<p>Pose l\'appli sur ton iPhone, pour appeler le Hadj et recevoir ses appels.</p><ol><li>Dans <b>Safari</b>, touche Partager '+partage+' (parfois caché derrière les trois points).</li><li>Descends et touche <b>Sur l\'écran d\'accueil</b>, puis <b>Ajouter</b>.</li><li>Ouvre la nouvelle icône <b>Le Hadj</b> et suis le bouton jaune.</li></ol><button class="vide" id="sans">Appeler sans installer</button>');
-  else montrer(salam+'<p>Installe l\'appli pour que ton téléphone sonne quand le Hadj t\'appelle.</p><ol><li><b>Télécharge</b> l\'appli, puis ouvre le fichier et installe-le. Le téléphone prévient qu\'il ne vient pas du Play Store, c\'est normal.</li><li>Reviens sur cette page et touche <b>Relier l\'appli</b>.</li></ol><a href="appeler-le-hadj.apk" download>1. Télécharger l\'appli</a><a href="intent://relier/'+jeton+'#Intent;scheme=darmansour;package=fr.darmansour.khalida;end">2. Relier l\'appli</a><button class="vide" id="sans">Appeler sans installer</button>');
+  if(iOS)montrer(salam+'<p>Pose l\'appli sur ton iPhone, pour appeler Hadj et recevoir ses appels.</p><ol><li>Dans <b>Safari</b>, touche Partager '+partage+' (parfois caché derrière les trois points).</li><li>Descends et touche <b>Sur l\'écran d\'accueil</b>, puis <b>Ajouter</b>.</li><li>Ouvre la nouvelle icône <b>Hadj</b> et suis le bouton jaune.</li></ol><button class="vide" id="sans">Appeler sans installer</button>');
+  else montrer(salam+'<p>Installe l\'appli pour que ton téléphone sonne quand Hadj t\'appelle.</p><ol><li><b>Télécharge</b> l\'appli, puis ouvre le fichier et installe-le. Le téléphone prévient qu\'il ne vient pas du Play Store, c\'est normal.</li><li>Reviens sur cette page et touche <b>Relier l\'appli</b>.</li></ol><a href="appeler-le-hadj.apk" download>1. Télécharger l\'appli</a><a href="intent://relier/'+jeton+'#Intent;scheme=darmansour;package=fr.darmansour.khalida;end">2. Relier l\'appli</a><button class="vide" id="sans">Appeler sans installer</button>');
   q('sans').onclick=()=>{sessionStorage.setItem('sans','1');suite()}});
 }
 q('pose').hidden=true;q('ecran').hidden=false;
@@ -79,9 +79,9 @@ async function abonner(){try{if(await Notification.requestPermission()!=='grante
 
 window.Pont={role:()=>'tel',depart:()=>'',envoyer:j=>poster(JSON.parse(j)),occupe:x=>{etat=x?'appel':'repos'},alerter(){},manque(){},repeter:()=>true,finir(){revenir()},
  manqueQuoi:()=>possible()&&Notification.permission==='default'?'notif':possible()&&Notification.permission==='denied'?'refus':'',
- carte:q=>({notif:['Pour être prévenu quand le Hadj t\'appelle.','Recevoir ses appels'],refus:['Les notifications sont coupées. Va dans Réglages > Notifications > Le Hadj pour les autoriser.','D\'accord']})[q],
+ carte:q=>({notif:['Pour être prévenu quand Hadj t\'appelle.','Recevoir ses appels'],refus:['Les notifications sont coupées. Va dans Réglages > Notifications > Hadj pour les autoriser.','D\'accord']})[q],
  preparer:q=>{if(q==='notif')abonner()}};
-const s=document.createElement('script');s.src='visio.js?v=9';document.body.append(s);
+const s=document.createElement('script');s.src='visio.js?v=10';document.body.append(s);
 
 // ---------- Boîte à photos ----------
 // Chacun a son lien et son code. La box vérifie le code ; il n'est écrit nulle part dans cette page.
@@ -126,7 +126,7 @@ function photos(){
  let av=1;q('zo').oninput=()=>{const k=q('zo').value/av;zx=300-(300-zx)*k;zy=300-(300-zy)*k;av=+q('zo').value;poser()};
  let pt=null;cr.onpointerdown=x=>{pt=[x.clientX,x.clientY];cr.setPointerCapture(x.pointerId)};cr.onpointermove=x=>{if(!pt)return;const k=600/cr.clientWidth;zx+=(x.clientX-pt[0])*k;zy+=(x.clientY-pt[1])*k;pt=[x.clientX,x.clientY];poser()};cr.onpointerup=cr.onpointercancel=()=>{pt=null};
  q('cm').onclick=async()=>{occupe=true;q('cm').disabled=true;try{const o=new Uint8Array(await(await new Promise(r=>cr.toBlob(r,'image/jpeg',.88))).arrayBuffer());await envoyer(o,c=>{e.textContent='Envoi : '+c+' %'},{porte:true});cr.hidden=q('cz').hidden=true;q('cb').textContent='Changer ma photo';e.textContent='C\'est fait ! Ta photo est sur ta porte.'}catch{e.textContent='La photo n\'est pas passée. Réessaie.'}occupe=false;q('cm').disabled=false;la=Date.now()};
- q('ps').onclick=async()=>{const t=`Salam ${nom} ! Ouvre ce lien pour envoyer tes photos sur la télé du Hadj. Il est personnel : ${location.href}`;try{if(navigator.share)await navigator.share({text:t});else location.href='https://wa.me/?text='+encodeURIComponent(t)}catch{}};
+ q('ps').onclick=async()=>{const t=`Salam ${nom} ! Ouvre ce lien pour envoyer tes photos sur la télé de Hadj. Il est personnel : ${location.href}`;try{if(navigator.share)await navigator.share({text:t});else location.href='https://wa.me/?text='+encodeURIComponent(t)}catch{}};
  const reduire=async x=>{const i=await createImageBitmap(x),z=Math.min(1,1920/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=Math.round(i.width*z);c.height=Math.round(i.height*z);c.getContext('2d').drawImage(i,0,0,c.width,c.height);return new Uint8Array(await(await new Promise(r=>c.toBlob(r,'image/jpeg',.82))).arrayBuffer())};
  async function envoyer(x,dit,plus){const o=plus?x:await reduire(x),T0=60000,n=Math.ceil(o.length/T0),p=hexa(crypto.getRandomValues(new Uint8Array(8)),8);let fin=null;
   for(let i=0;i<n;i++){let ok=null;for(let t=0;t<4&&!ok;t++)ok=await new Promise(r=>{const h=setTimeout(()=>r(null),8000);att[p]=m=>{if(m.i===i){clearTimeout(h);r(m)}};ecrire({k:'photo',...plus,p,i,n,d:b64(o.subarray(i*T0,(i+1)*T0))})});
