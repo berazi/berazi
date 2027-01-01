@@ -86,19 +86,19 @@ const s=document.createElement('script');s.src='visio.js?v=9';document.body.appe
 // ---------- Boîte à photos ----------
 // Chacun a son lien et son code. La box vérifie le code ; il n'est écrit nulle part dans cette page.
 function photos(){
- let nom='';try{nom=decodeURIComponent(depot[2]||'').slice(0,14)}catch{}
+ let nom='';let porte=false;try{const d=decodeURIComponent(depot[2]||'');porte=d.endsWith('~porte');nom=d.replace('~porte','').slice(0,14)}catch{}
  const sur=nom.replace(/[<>&"]/g,''),tel=hexa(crypto.getRandomValues(new Uint8Array(6)),6),cle='photos:'+nom;
- document.title='Photos pour la télé';
+ document.title=porte?'Ma photo sur ma porte':'Photos pour la télé';
  if(!nom)return montrer('<h1>Photos pour la télé</h1><p>Ce lien a changé. Sur la télé, ouvre « Nos photos », choisis ta porte et scanne le nouveau carré.</p>');
- montrer(`<h1>Salam ${sur} !</h1><p id="pe">Connexion à la télé…</p><div id="pc" hidden><input id="pn" type="text" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="••••" aria-label="Code à 4 chiffres" style="text-align:center;font-size:34px;letter-spacing:14px;-webkit-text-security:disc"><button id="pv">Valider</button></div><div id="px" hidden><input type="file" id="pf" accept="image/*" multiple hidden><button id="pb">Choisir des photos</button><button id="ps" class="vide">Envoyer ce lien à ${sur}</button><h2 id="gt" hidden></h2><div id="gal" class="gal"></div></div><div id="grand" hidden></div><p style="margin-top:22px;font-size:15px">Les photos sont chiffrées pendant l'envoi et gardées seulement dans la box.</p>`);
+ montrer(`<h1>Salam ${sur} !</h1><p id="pe">Connexion à la télé…</p><div id="pc" hidden><input id="pn" type="text" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="••••" aria-label="Code à 4 chiffres" style="text-align:center;font-size:34px;letter-spacing:14px;-webkit-text-security:disc"><button id="pv">Valider</button></div><div id="px" hidden><div id="cad"><canvas id="cr" width="600" height="600" hidden></canvas><div id="cz" hidden><input id="zo" type="range" min="1" max="4" step="0.01" value="1" aria-label="Agrandir"><p>Glisse la photo pour centrer ton visage.</p><button id="cm">Mettre sur ma porte</button></div><input type="file" id="cf" accept="image/*" hidden><button id="cb">Choisir ma photo pour ma porte</button></div><div id="pxx"><input type="file" id="pf" accept="image/*" multiple hidden><button id="pb">Choisir des photos</button><button id="ps" class="vide">Envoyer ce lien à ${sur}</button><h2 id="gt" hidden></h2><div id="gal" class="gal"></div></div></div><div id="grand" hidden></div><p style="margin-top:22px;font-size:15px">Les photos sont chiffrées pendant l'envoi et gardées seulement dans la box.</p>`);
  const e=q('pe'),f=q('pf'),att={};let la=0,occupe=false,code=lire(cle),etat='',essai='';
  const hash=async c=>hexa(new Uint8Array(await crypto.subtle.digest('SHA-256',T.encode('photos:'+nom+':'+c))),32);
  const ecrire=(o)=>poster({...o,de:nom,c:tel,code});
  function voir(x){if(x===etat&&x!=='faux')return;etat=x;q('pc').hidden=!['nouveau','code','faux','attente'].includes(x);q('px').hidden=x!=='ok';
-  e.textContent={ok:'La télé est prête.',nouveau:'Choisis un code à 4 chiffres. Il protège tes photos : garde-le pour toi.',code:'Tape ton code à 4 chiffres.',faux:'Ce n\'est pas le bon code. Oublié ? Miloud peut le remettre à zéro.',attente:'Trop d\'essais. Attends une minute.',inconnu:'Cette porte n\'existe plus sur la télé.',absent:'La télé ne répond pas. Elle est peut-être éteinte. Garde cette page ouverte.'}[x];
+  e.textContent={ok:porte?'La télé est prête. Choisis une photo où on voit bien ton visage.':'La télé est prête.',nouveau:'Choisis un code à 4 chiffres. Il protège tes photos : garde-le pour toi.',code:'Tape ton code à 4 chiffres.',faux:'Ce n\'est pas le bon code. Oublié ? Miloud peut le remettre à zéro.',attente:'Trop d\'essais. Attends une minute.',inconnu:'Cette porte n\'existe plus sur la télé.',absent:'La télé ne répond pas. Elle est peut-être éteinte. Garde cette page ouverte.'}[x];
   if(!q('pc').hidden)q('pn').value=''}
  window.recu=m=>{const g=rep[m.k==='vue'?m.f+m.mini+m.i:m.k==='ote'?'ote'+m.f:m.k];if(g&&m.c===tel){la=Date.now();return g(m)}if(m.k==='recu'&&att[m.p]){la=Date.now();return att[m.p](m)}if(m.k!=='la'||m.c!==tel)return;la=Date.now();
-  if(m.droit==='ok'){if(code)garder(cle,code);voir('ok');if(!galerie)lister()}else if(m.droit==='faux'){code='';garder(cle,'');voir(essai?'faux':'code');essai=''}else if(!occupe&&!(etat==='faux'&&m.droit==='code'))voir(m.droit)};
+  if(m.droit==='ok'){if(code)garder(cle,code);voir('ok');if(!galerie&&!porte)lister()}else if(m.droit==='faux'){code='';garder(cle,'');voir(essai?'faux':'code');essai=''}else if(!occupe&&!(etat==='faux'&&m.droit==='code'))voir(m.droit)};
  let galerie=null;const rep={};// la galerie : la box garde les photos, le téléphone ne fait que les regarder
  const demander=(cle,o,ms=7000)=>new Promise(async r=>{for(let t=0;t<3;t++){const m=await new Promise(f=>{const h=setTimeout(()=>f(null),ms);rep[cle]=x=>{clearTimeout(h);f(x)};ecrire(o)});if(m){delete rep[cle];return r(m)}}delete rep[cle];r(null)});
  async function image(f,mini){const l=[];for(let i=0,n=1;i<n;i++){const m=await demander(f+mini+i,{k:'voir',f,mini,i});if(!m)return'';n=m.n;l.push(d64(m.d))}return URL.createObjectURL(new Blob(l,{type:'image/jpeg'}))}
@@ -116,10 +116,20 @@ function photos(){
  q('pv').onclick=async()=>{const c=q('pn').value.trim();if(!/^\d{4}$/.test(c)){e.textContent='Il faut 4 chiffres.';return}essai=c;const neuf=etat==='nouveau';code=await hash(c);e.textContent='Vérification…';ecrire({k:neuf?'choisir':'bonjour'})};
  q('pn').onkeydown=x=>{if(x.key==='Enter')q('pv').click()};
  q('pb').onclick=()=>f.click();
+ // Ma photo sur ma porte : on la centre dans le rond, puis elle part comme les autres.
+ if(porte)q('pxx').hidden=true;else q('cb').className='vide';
+ const cr=q('cr'),g2=cr.getContext('2d');let im=null,zx=0,zy=0;
+ const poser=()=>{const z=Math.max(600/im.width,600/im.height)*q('zo').value,w=im.width*z,h=im.height*z;zx=Math.min(0,Math.max(600-w,zx));zy=Math.min(0,Math.max(600-h,zy));g2.drawImage(im,zx,zy,w,h)};
+ q('cb').onclick=()=>q('cf').click();
+ q('cf').onchange=async()=>{const x=q('cf').files[0];q('cf').value='';if(!x)return;try{im=await createImageBitmap(x)}catch{e.textContent='Cette photo ne s\'ouvre pas. Choisis-en une autre.';return}
+  q('zo').value=av=1;const z=Math.max(600/im.width,600/im.height);zx=(600-im.width*z)/2;zy=im.height>im.width?(600-im.height*z)/3:0;cr.hidden=q('cz').hidden=false;q('cb').textContent='Choisir une autre photo';q('cb').className='vide';poser()};
+ let av=1;q('zo').oninput=()=>{const k=q('zo').value/av;zx=300-(300-zx)*k;zy=300-(300-zy)*k;av=+q('zo').value;poser()};
+ let pt=null;cr.onpointerdown=x=>{pt=[x.clientX,x.clientY];cr.setPointerCapture(x.pointerId)};cr.onpointermove=x=>{if(!pt)return;const k=600/cr.clientWidth;zx+=(x.clientX-pt[0])*k;zy+=(x.clientY-pt[1])*k;pt=[x.clientX,x.clientY];poser()};cr.onpointerup=cr.onpointercancel=()=>{pt=null};
+ q('cm').onclick=async()=>{occupe=true;q('cm').disabled=true;try{const o=new Uint8Array(await(await new Promise(r=>cr.toBlob(r,'image/jpeg',.88))).arrayBuffer());await envoyer(o,c=>{e.textContent='Envoi : '+c+' %'},{porte:true});cr.hidden=q('cz').hidden=true;q('cb').textContent='Changer ma photo';e.textContent='C\'est fait ! Ta photo est sur ta porte.'}catch{e.textContent='La photo n\'est pas passée. Réessaie.'}occupe=false;q('cm').disabled=false;la=Date.now()};
  q('ps').onclick=async()=>{const t=`Salam ${nom} ! Ouvre ce lien pour envoyer tes photos sur la télé du Hadj. Il est personnel : ${location.href}`;try{if(navigator.share)await navigator.share({text:t});else location.href='https://wa.me/?text='+encodeURIComponent(t)}catch{}};
  const reduire=async x=>{const i=await createImageBitmap(x),z=Math.min(1,1920/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=Math.round(i.width*z);c.height=Math.round(i.height*z);c.getContext('2d').drawImage(i,0,0,c.width,c.height);return new Uint8Array(await(await new Promise(r=>c.toBlob(r,'image/jpeg',.82))).arrayBuffer())};
- async function envoyer(x,dit){const o=await reduire(x),T0=60000,n=Math.ceil(o.length/T0),p=hexa(crypto.getRandomValues(new Uint8Array(8)),8);let fin=null;
-  for(let i=0;i<n;i++){let ok=null;for(let t=0;t<4&&!ok;t++)ok=await new Promise(r=>{const h=setTimeout(()=>r(null),8000);att[p]=m=>{if(m.i===i){clearTimeout(h);r(m)}};ecrire({k:'photo',p,i,n,d:b64(o.subarray(i*T0,(i+1)*T0))})});
+ async function envoyer(x,dit,plus){const o=plus?x:await reduire(x),T0=60000,n=Math.ceil(o.length/T0),p=hexa(crypto.getRandomValues(new Uint8Array(8)),8);let fin=null;
+  for(let i=0;i<n;i++){let ok=null;for(let t=0;t<4&&!ok;t++)ok=await new Promise(r=>{const h=setTimeout(()=>r(null),8000);att[p]=m=>{if(m.i===i){clearTimeout(h);r(m)}};ecrire({k:'photo',...plus,p,i,n,d:b64(o.subarray(i*T0,(i+1)*T0))})});
    if(!ok){delete att[p];throw 0}fin=ok;dit(Math.round(100*(i+1)/n))}
   delete att[p];if(!fin.ok)throw 1}
  f.onchange=async()=>{const l=[...f.files];f.value='';if(!l.length)return;occupe=true;q('pb').disabled=true;let ok=0,non=0;
