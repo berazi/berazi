@@ -15,9 +15,38 @@ function taire(){clearInterval(sonnerie);sonnerie=0;if(!TV)Pont.sonnerie?.(false
 async function camera(){
  const a={echoCancellation:true,noiseSuppression:true,autoGainControl:true},v=TV?{width:{ideal:960},height:{ideal:540},frameRate:{ideal:20,max:25}}:{width:{ideal:1280},height:{ideal:720},frameRate:{ideal:24,max:30},facingMode:face};
  for(const c of[{audio:a,video:v},{audio:a,video:true},{video:v},{audio:a}]){try{flux=await navigator.mediaDevices.getUserMedia(c);break}catch(e){console.warn('camera '+e.name)}}
+ // Image sans son : on redemande le micro tout seul, sinon l'appel partirait muet sans prévenir.
+ if(TV&&flux&&!flux.getAudioTracks().length)await nouveauMicro(0);
  if(TV)Pont.webcam?.(!!flux?.getVideoTracks().length);
+ if(TV)verifierMicro(flux);
  const m=$('moi');if(flux?.getVideoTracks().length){m.srcObject=flux;m.hidden=false;m.className=face==='user'?'':'dos'}
 }
+// ---------- Micro de la télé ----------
+const MICROS=[{echoCancellation:true,noiseSuppression:true,autoGainControl:true},true,{echoCancellation:true,noiseSuppression:false,autoGainControl:true}];
+async function nouveauMicro(i){
+ const f=flux;for(;f&&i<MICROS.length;i++)try{const n=(await navigator.mediaDevices.getUserMedia({audio:MICROS[i]})).getAudioTracks()[0];if(f!==flux){n.stop();return false}
+  for(const t of f.getAudioTracks()){f.removeTrack(t);t.stop()}f.addTrack(n);await pc?.getSenders().find(x=>x.track?.kind==='audio')?.replaceTrack(n);console.log('micro '+i+' '+n.label);return true}catch(e){console.warn('micro '+e.name)}
+ return false}
+// Le niveau le plus fort entendu depuis la dernière lecture ; un micro en panne donne exactement zéro.
+function oreille(f){try{const c=new AudioContext(),a=c.createAnalyser(),q=c.createMediaStreamSource(new MediaStream(f.getAudioTracks())),d=new Float32Array(a.fftSize=2048);q.connect(a);c.resume();return{lire(){a.getFloatTimeDomainData(d);let m=0;for(const x of d)m=Math.max(m,Math.abs(x));return m},marche:()=>c.state==='running',fin(){c.close()}}}catch{return null}}
+let microMort=false;
+async function verifierMicro(f){
+ microMort=!f?.getAudioTracks().length;
+ for(let i=1;f&&i<=MICROS.length;i++){if(f.getAudioTracks().length){const o=oreille(f);let m=0,n=0;for(;o&&n<30&&f===flux;n++){await new Promise(r=>setTimeout(r,120));m=Math.max(m,o.lire());if(m>0)break}const sur=o?.marche();o?.fin();if(f!==flux||!o||!sur)return;console.log('niveau '+m.toFixed(5));if(m>0){microMort=false;return}}
+  microMort=true;if(i===MICROS.length||!await nouveauMicro(i))break}
+ if(f&&f===flux&&etat==='enligne')alerteMicro()}
+function alerteMicro(){const b=$('barre');b.innerHTML='<span>Le micro ne répond pas : on ne vous entend pas. Débranchez puis rebranchez la webcam. OK : raccrocher</span>';b.hidden=false}
+// Essai depuis l'Assistance : on se voit et la barre suit la voix. Rien ne quitte la télé.
+async function essai(){
+ etat='essai';dire('Essai de la webcam et du micro','Un instant…',[['Fermer','oui',()=>{nettoyer();Pont.finir()}]]);await camera();if(etat!=='essai')return;
+ try{console.log('appareils '+(await navigator.mediaDevices.enumerateDevices()).map(x=>x.kind+':'+x.label).join(' | '))}catch{}
+ const c=$('carte');c.hidden=false;c.innerHTML='<p id="va"></p><div style="height:5vmin;width:80vmin;background:#0006;border-radius:3vmin;overflow:hidden"><i id="jauge" style="display:block;height:100%;width:0;background:#ffd27a"></i></div>';
+ let o=null,pc0=0,quand=0,piste=null;
+ const t=setInterval(()=>{if(etat!=='essai'){clearInterval(t);o?.fin();return}
+  const p=flux?.getAudioTracks()[0];if(p&&p!==piste){o?.fin();piste=p;o=oreille(flux)}
+  const m=o?o.lire():0;if(m>=pc0||Date.now()-quand>4000){pc0=m;quand=Date.now()}$('jauge').style.width=Math.min(100,Math.sqrt(m)*130)+'%';
+  $('p').textContent=flux?.getVideoTracks().length?'L\'image marche. Parle normalement, assis à ta place.':'La webcam ne donne pas d\'image. Rebranche-la.';
+  $('va').textContent=!p?'Aucun micro trouvé.':pc0>.06?'On t\'entend très bien.':pc0>.015?'On t\'entend un peu. Rapproche la webcam.':microMort?'Le micro ne répond pas. Rebranche la webcam.':'Je n\'entends rien pour l\'instant.'},100)}
 function liaison(){
  pc=new RTCPeerConnection({iceServers:[{urls:['stun:stun.l.google.com:19302','stun:stun.cloudflare.com:3478']}],bundlePolicy:'max-bundle'});const mien=pc;
  pc.ontrack=e=>{const l=$('loin');if(l.srcObject!==e.streams[0])l.srcObject=e.streams[0]};
@@ -42,7 +71,7 @@ async function appeler(){
  if(TV)rappel=setTimeout(function insister(){if(etat!=='appel'||vu)return;Pont.alerter('appel');rappel=setTimeout(insister,18000)},4000);
 }
 function sonne(m){
- if(etat==='fin')nettoyer();
+ if(etat==='fin'||etat==='essai')nettoyer();
  if(etat==='appel'){if(TV)return;nettoyer()}else if(etat==='sonne'||etat==='liaison'||etat==='enligne'){if(m.s!==s)Pont.envoyer(JSON.stringify({k:'occupe',s:m.s}));return}
  etat='sonne';s=m.s;offre=m.d;Pont.occupe(true);envoyer('sonne');
  dire(LUI+(TV?' vous appelle':' t\'appelle'),TV?'Appuyez sur OK pour répondre.':'',[['Répondre','oui',repondre],['Pas maintenant','non',()=>raccrocher()]],true);sonner();
@@ -58,10 +87,14 @@ async function repondre(){
 function enLigne(){
  if(etat==='enligne')return;etat='enligne';parle=true;clearTimeout(minuteur);clearTimeout(attente);taire();debit();document.body.classList.remove('vibre');$('ecran').hidden=true;$('loin').hidden=false;$('loin').play().catch(()=>{});
  const b=$('barre');b.hidden=false;b.innerHTML='';
- if(TV&&!flux?.getVideoTracks().length){b.innerHTML='<span>La webcam est débranchée : on ne vous voit pas. Rebranchez-la, puis rappelez. Retour : raccrocher</span>';return}
- if(TV){b.innerHTML='<span>Retour : raccrocher</span>';setTimeout(()=>{if(etat==='enligne')b.hidden=true},8000);return}
+ if(TV&&!flux?.getVideoTracks().length){b.innerHTML='<span>La webcam est débranchée : on ne vous voit pas. Rebranchez-la, puis rappelez. OK : raccrocher</span>';return}
+ if(TV&&microMort)return alerteMicro();
+ if(TV){b.innerHTML='<span>OK : raccrocher ou continuer</span>';cacher(8000);return}
  for(const[n,c,f]of[['Raccrocher','non',()=>raccrocher()],['Micro','',e=>{muet=!muet;flux?.getAudioTracks().forEach(t=>t.enabled=!muet);e.target.textContent=muet?'Micro coupé':'Micro'}],['Tourner','',tourner]]){const x=document.createElement('button');x.textContent=n;x.className=c;x.onclick=f;b.append(x)}
 }
+// Sur la télé, pendant l'appel : OK ou une flèche montre les deux choix, sans la touche Retour.
+let tCache=0;const cacher=n=>{clearTimeout(tCache);tCache=setTimeout(()=>{if(etat==='enligne'){$('barre').hidden=true;$('barre').innerHTML=''}},n)};
+function choixAppel(){const b=$('barre');b.innerHTML='';b.hidden=false;for(const[n,c,f]of[['Continuer l\'appel','oui',()=>{b.hidden=true;b.innerHTML=''}],['Raccrocher','non',()=>raccrocher()]]){const x=document.createElement('button');x.textContent=n;x.className=c;x.onclick=f;b.append(x)}b.firstChild.focus();cacher(12000)}
 async function tourner(){
  const v=flux?.getVideoTracks()[0];if(!v||!pc)return;face=face==='user'?'environment':'user';v.stop();
  try{const n=await navigator.mediaDevices.getUserMedia({video:{facingMode:face,width:{ideal:1280},height:{ideal:720}}}),t=n.getVideoTracks()[0];flux.removeTrack(v);flux.addTrack(t);await pc.getSenders().find(x=>x.track?.kind==='video'||x.track===v)?.replaceTrack(t);$('moi').srcObject=flux;$('moi').className=face==='user'?'':'dos'}catch(e){console.warn('tourner '+e)}
@@ -82,7 +115,7 @@ window.recu=j=>{const m=typeof j==='string'?JSON.parse(j):j;
  else if(m.k==='refus')finir(TV?NOM+' ne peut pas répondre.':'Le Hadj ne peut pas répondre.',true);
  else if(m.k==='occupe')finir('Déjà en ligne',true,'Réessaie dans un moment.');
  else if(m.k==='fin'){if(etat==='sonne')manque();else if(etat!=='fin'&&etat!=='repos')finir('Appel terminé',true)}};
-window.retour=()=>{if(etat==='repos')Pont.finir();else raccrocher()};
-addEventListener('keydown',e=>{if(!TV||!/^Arrow/.test(e.key))return;e.preventDefault();const l=[...document.querySelectorAll('button')].filter(b=>b.offsetParent),i=l.indexOf(document.activeElement),n=/Right|Down/.test(e.key)?1:-1;l[Math.max(0,Math.min(l.length-1,i+n))]?.focus()});
+window.retour=()=>{if(etat==='essai')nettoyer();if(etat==='repos'||etat==='essai')Pont.finir();else raccrocher()};
+addEventListener('keydown',e=>{if(TV&&etat==='enligne'&&!$('barre').querySelector('button')&&/^(Arrow|Enter)/.test(e.key)){e.preventDefault();return choixAppel()}if(!TV||!/^Arrow/.test(e.key))return;e.preventDefault();const l=[...document.querySelectorAll('button')].filter(b=>b.offsetParent),i=l.indexOf(document.activeElement),n=/Right|Down/.test(e.key)?1:-1;l[Math.max(0,Math.min(l.length-1,i+n))]?.focus()});
 const depart=Pont.depart();
-if(depart==='appeler')appeler();else if(depart)recu(depart);else if(!TV){accueil();Pont.envoyer(JSON.stringify({k:'salut'}))} // la télé sait que ce téléphone est prêt
+if(depart==='essai')essai();else if(depart==='appeler')appeler();else if(depart)recu(depart);else if(!TV){accueil();Pont.envoyer(JSON.stringify({k:'salut'}))} // la télé sait que ce téléphone est prêt

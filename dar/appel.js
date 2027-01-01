@@ -6,6 +6,7 @@ const q=i=>document.getElementById(i),T=new TextEncoder(),D=new TextDecoder();
 const iOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1),android=/Android/.test(navigator.userAgent);
 const installee=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
 const lire=k=>{try{return localStorage.getItem(k)||''}catch{return''}},garder=(k,v)=>{try{localStorage.setItem(k,v)}catch{}};
+const depot=/^#([0-9a-f]{32})\.Photos$/.exec(location.hash);// lien « boîte à photos » : il ne remplace jamais le lien personnel
 const valable=t=>/([0-9a-f]{32})(?:\.([^#\s]*))?/.exec(t||'');
 
 // ---------- Le lien personnel ----------
@@ -19,12 +20,12 @@ async function retenir(t){garder('jeton',t);document.cookie='dar='+encodeURIComp
 const montrer=h=>{q('ecran').hidden=true;q('pose').hidden=false;q('pose').innerHTML='<div><img class="ic" src="icone-180.png" alt="">'+h+'</div>'};
 function demander(){montrer('<h1>Appeler le Hadj</h1><p>Colle ici le lien personnel reçu sur WhatsApp.</p><input id="colle" autocapitalize="off" autocorrect="off" placeholder="https://…"><button id="va">Continuer</button>');
  q('va').onclick=()=>{const v=valable(q('colle').value);if(v){location.hash=v[0];location.reload()}else q('colle').value=''}}
-const v=await lien();if(!v)return demander();
-await retenir(v[0]);const jeton=v[1];let prenom='';try{prenom=decodeURIComponent(v[2]||'').replace(/[^\p{L} -]/gu,'').slice(0,14)}catch{}
+const v=depot||await lien();if(!v)return demander();
+if(!depot)await retenir(v[0]);const jeton=v[1];let prenom='';try{prenom=decodeURIComponent(v[2]||'').replace(/[^\p{L} -]/gu,'').slice(0,14)}catch{}
 
 // ---------- Installation ----------
 const partage='<svg viewBox="0 0 24 24" fill="none" stroke="#ffd27a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3M8 7l4-4 4 4M7 11H5v10h14V11h-2"/></svg>';
-if(!installee&&!sessionStorage.getItem('sans')&&(iOS||android)){
+if(!depot&&!installee&&!sessionStorage.getItem('sans')&&(iOS||android)){
  const salam='<h1>Salam'+(prenom?' '+prenom:'')+' !</h1>';
  await new Promise(suite=>{
   if(iOS)montrer(salam+'<p>Pose l\'appli sur ton iPhone, pour appeler le Hadj et recevoir ses appels.</p><ol><li>Dans <b>Safari</b>, touche Partager '+partage+' (parfois caché derrière les trois points).</li><li>Descends et touche <b>Sur l\'écran d\'accueil</b>, puis <b>Ajouter</b>.</li><li>Ouvre la nouvelle icône <b>Le Hadj</b> et suis le bouton jaune.</li></ol><button class="vide" id="sans">Appeler sans installer</button>');
@@ -63,10 +64,11 @@ class Relais{
 }
 let derniere=0;
 async function poster(o){const t=await chiffrer({...o,q:'tel',h:Date.now()});let ok=false;for(const r of relais)ok=r.envoyer(t)||ok;if(!ok&&o.k!=='salut'){file.push([Date.now(),t]);if(file.length>10)file.shift()}}
-function pretes(){for(const[h,t]of file.splice(0))if(Date.now()-h<20000)relais.forEach(r=>r.envoyer(t));poster({k:'salut'});if(Date.now()-derniere>6e4){derniere=Date.now();abonnement()}}
+function pretes(){for(const[h,t]of file.splice(0))if(Date.now()-h<20000)relais.forEach(r=>r.envoyer(t));poster({k:'salut'});if(!depot&&Date.now()-derniere>6e4){derniere=Date.now();abonnement()}}
 var etat='repos';const relais=RELAIS.map(u=>new Relais(u));
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState!=='visible')return;for(const r of relais)if(r.w.readyState>1){r.essais=0;r.ouvrir()}else if(r.pret)poster({k:'salut'});window.revenir?.()});
 
+if(depot)return photos();
 // ---------- Notifications ----------
 const sw=await navigator.serviceWorker?.register('sw.js').catch(()=>null);
 const possible=()=>!!(sw?.pushManager&&window.Notification);
@@ -79,4 +81,21 @@ window.Pont={role:()=>'tel',depart:()=>'',envoyer:j=>poster(JSON.parse(j)),occup
  carte:q=>({notif:['Pour être prévenu quand le Hadj t\'appelle.','Recevoir ses appels'],refus:['Les notifications sont coupées. Va dans Réglages > Notifications > Le Hadj pour les autoriser.','D\'accord']})[q],
  preparer:q=>{if(q==='notif')abonner()}};
 const s=document.createElement('script');s.src='visio.js';document.body.append(s);
+
+// ---------- Boîte à photos ----------
+function photos(){
+ document.title='Photos pour la télé';montrer('<h1>Photos pour la télé</h1><p id="pe">Connexion à la télé…</p><input type="file" id="pf" accept="image/*" multiple hidden><button id="pb" disabled>Choisir des photos</button><p id="pi" style="margin-top:18px;font-size:15px">Les photos sont chiffrées pendant l\'envoi et gardées seulement dans la box.</p>');
+ const e=q('pe'),b=q('pb'),f=q('pf'),att={};let la=0,occupe=false;
+ window.recu=m=>{la=Date.now();if(m.k==='recu'&&att[m.p])att[m.p](m);if(!occupe&&b.disabled){b.disabled=false;e.textContent='La télé est prête.'}};
+ const salut=()=>{if(occupe)return;poster({k:'bonjour'});if(Date.now()-la>15000){b.disabled=true;e.textContent='La télé ne répond pas. Elle est peut-être éteinte. Garde cette page ouverte.'}};
+ la=Date.now();setTimeout(salut,1200);setInterval(salut,5000);b.onclick=()=>f.click();
+ const reduire=async x=>{const i=await createImageBitmap(x),z=Math.min(1,1920/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=Math.round(i.width*z);c.height=Math.round(i.height*z);c.getContext('2d').drawImage(i,0,0,c.width,c.height);return new Uint8Array(await(await new Promise(r=>c.toBlob(r,'image/jpeg',.82))).arrayBuffer())};
+ async function envoyer(x,dit){const o=await reduire(x),T0=60000,n=Math.ceil(o.length/T0),p=hexa(crypto.getRandomValues(new Uint8Array(8)),8);let fin=null;
+  for(let i=0;i<n;i++){let ok=null;for(let t=0;t<4&&!ok;t++)ok=await new Promise(r=>{const h=setTimeout(()=>r(null),8000);att[p]=m=>{if(m.i===i){clearTimeout(h);r(m)}};poster({k:'photo',p,i,n,d:b64(o.subarray(i*T0,(i+1)*T0))})});
+   if(!ok){delete att[p];throw 0}fin=ok;dit(Math.round(100*(i+1)/n))}
+  delete att[p];if(!fin.ok)throw 1}
+ f.onchange=async()=>{const l=[...f.files];f.value='';if(!l.length)return;occupe=true;b.disabled=true;let ok=0,non=0;
+  for(const[i,x]of l.entries()){try{await envoyer(x,c=>{e.textContent=`Photo ${i+1} sur ${l.length} : ${c} %`});ok++}catch{non++}}
+  occupe=false;b.disabled=false;la=Date.now();e.textContent=(ok?ok+(ok>1?' photos sont sur la télé. ':' photo est sur la télé. '):'')+(non?non+(non>1?' photos ne sont pas passées.':' photo n\'est pas passée.')+' Réessaie.':'')};
+}
 })();
