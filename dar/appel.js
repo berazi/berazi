@@ -6,7 +6,7 @@ const q=i=>document.getElementById(i),T=new TextEncoder(),D=new TextDecoder();
 const iOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1),android=/Android/.test(navigator.userAgent);
 const installee=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
 const lire=k=>{try{return localStorage.getItem(k)||''}catch{return''}},garder=(k,v)=>{try{localStorage.setItem(k,v)}catch{}};
-const depot=/^#([0-9a-f]{32})\.Photos$/.exec(location.hash);// lien « boîte à photos » : il ne remplace jamais le lien personnel
+const depot=/^#([0-9a-f]{32})\.Photos(?:\.([^#]*))?$/.exec(location.hash);// lien « boîte à photos » : il ne remplace jamais le lien personnel
 const valable=t=>/([0-9a-f]{32})(?:\.([^#\s]*))?/.exec(t||'');
 
 // ---------- Le lien personnel ----------
@@ -20,6 +20,7 @@ async function retenir(t){garder('jeton',t);document.cookie='dar='+encodeURIComp
 const montrer=h=>{q('ecran').hidden=true;q('pose').hidden=false;q('pose').innerHTML='<div><img class="ic" src="icone-180.png" alt="">'+h+'</div>'};
 function demander(){montrer('<h1>Appeler le Hadj</h1><p>Colle ici le lien personnel reçu sur WhatsApp.</p><input id="colle" autocapitalize="off" autocorrect="off" placeholder="https://…"><button id="va">Continuer</button>');
  q('va').onclick=()=>{const v=valable(q('colle').value);if(v){location.hash=v[0];location.reload()}else q('colle').value=''}}
+if(/\.Photos/.test(lire('jeton'))){try{localStorage.removeItem('jeton')}catch{}document.cookie='dar=;max-age=0;path='+location.pathname;try{await(await caches.open('dar')).delete('jeton')}catch{}}// laissé par l'ancienne page
 const v=depot||await lien();if(!v)return demander();
 if(!depot)await retenir(v[0]);const jeton=v[1];let prenom='';try{prenom=decodeURIComponent(v[2]||'').replace(/[^\p{L} -]/gu,'').slice(0,14)}catch{}
 
@@ -80,22 +81,37 @@ window.Pont={role:()=>'tel',depart:()=>'',envoyer:j=>poster(JSON.parse(j)),occup
  manqueQuoi:()=>possible()&&Notification.permission==='default'?'notif':possible()&&Notification.permission==='denied'?'refus':'',
  carte:q=>({notif:['Pour être prévenu quand le Hadj t\'appelle.','Recevoir ses appels'],refus:['Les notifications sont coupées. Va dans Réglages > Notifications > Le Hadj pour les autoriser.','D\'accord']})[q],
  preparer:q=>{if(q==='notif')abonner()}};
-const s=document.createElement('script');s.src='visio.js';document.body.append(s);
+const s=document.createElement('script');s.src='visio.js?v=9';document.body.append(s);
 
 // ---------- Boîte à photos ----------
+// Chacun a son lien et son code. La box vérifie le code ; il n'est écrit nulle part dans cette page.
 function photos(){
- document.title='Photos pour la télé';montrer('<h1>Photos pour la télé</h1><p id="pe">Connexion à la télé…</p><input type="file" id="pf" accept="image/*" multiple hidden><button id="pb" disabled>Choisir des photos</button><p id="pi" style="margin-top:18px;font-size:15px">Les photos sont chiffrées pendant l\'envoi et gardées seulement dans la box.</p>');
- const e=q('pe'),b=q('pb'),f=q('pf'),att={};let la=0,occupe=false;
- window.recu=m=>{la=Date.now();if(m.k==='recu'&&att[m.p])att[m.p](m);if(!occupe&&b.disabled){b.disabled=false;e.textContent='La télé est prête.'}};
- const salut=()=>{if(occupe)return;poster({k:'bonjour'});if(Date.now()-la>15000){b.disabled=true;e.textContent='La télé ne répond pas. Elle est peut-être éteinte. Garde cette page ouverte.'}};
- la=Date.now();setTimeout(salut,1200);setInterval(salut,5000);b.onclick=()=>f.click();
+ let nom='';try{nom=decodeURIComponent(depot[2]||'').slice(0,14)}catch{}
+ const sur=nom.replace(/[<>&"]/g,''),tel=hexa(crypto.getRandomValues(new Uint8Array(6)),6),cle='photos:'+nom;
+ document.title='Photos pour la télé';
+ if(!nom)return montrer('<h1>Photos pour la télé</h1><p>Ce lien a changé. Sur la télé, ouvre « Nos photos », choisis ta porte et scanne le nouveau carré.</p>');
+ montrer(`<h1>Salam ${sur} !</h1><p id="pe">Connexion à la télé…</p><div id="pc" hidden><input id="pn" type="text" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="••••" aria-label="Code à 4 chiffres" style="text-align:center;font-size:34px;letter-spacing:14px;-webkit-text-security:disc"><button id="pv">Valider</button></div><div id="px" hidden><input type="file" id="pf" accept="image/*" multiple hidden><button id="pb">Choisir des photos</button><button id="ps" class="vide">Envoyer ce lien à ${sur}</button></div><p style="margin-top:22px;font-size:15px">Les photos sont chiffrées pendant l'envoi et gardées seulement dans la box.</p>`);
+ const e=q('pe'),f=q('pf'),att={};let la=0,occupe=false,code=lire(cle),etat='',essai='';
+ const hash=async c=>hexa(new Uint8Array(await crypto.subtle.digest('SHA-256',T.encode('photos:'+nom+':'+c))),32);
+ const ecrire=(o)=>poster({...o,de:nom,c:tel,code});
+ function voir(x){if(x===etat&&x!=='faux')return;etat=x;q('pc').hidden=!['nouveau','code','faux','attente'].includes(x);q('px').hidden=x!=='ok';
+  e.textContent={ok:'La télé est prête.',nouveau:'Choisis un code à 4 chiffres. Il protège tes photos : garde-le pour toi.',code:'Tape ton code à 4 chiffres.',faux:'Ce n\'est pas le bon code. Oublié ? Miloud peut le remettre à zéro.',attente:'Trop d\'essais. Attends une minute.',inconnu:'Cette porte n\'existe plus sur la télé.',absent:'La télé ne répond pas. Elle est peut-être éteinte. Garde cette page ouverte.'}[x];
+  if(!q('pc').hidden)q('pn').value=''}
+ window.recu=m=>{if(m.k==='recu'&&att[m.p]){la=Date.now();return att[m.p](m)}if(m.k!=='la'||m.c!==tel)return;la=Date.now();
+  if(m.droit==='ok'){if(code)garder(cle,code);voir('ok')}else if(m.droit==='faux'){code='';garder(cle,'');voir(essai?'faux':'code');essai=''}else if(!occupe&&!(etat==='faux'&&m.droit==='code'))voir(m.droit)};
+ const salut=()=>{if(occupe)return;ecrire({k:'bonjour'});if(Date.now()-la>16000)voir('absent')};
+ la=Date.now();setTimeout(salut,1200);setInterval(salut,5000);
+ q('pv').onclick=async()=>{const c=q('pn').value.trim();if(!/^\d{4}$/.test(c)){e.textContent='Il faut 4 chiffres.';return}essai=c;const neuf=etat==='nouveau';code=await hash(c);e.textContent='Vérification…';ecrire({k:neuf?'choisir':'bonjour'})};
+ q('pn').onkeydown=x=>{if(x.key==='Enter')q('pv').click()};
+ q('pb').onclick=()=>f.click();
+ q('ps').onclick=async()=>{const t=`Salam ${nom} ! Ouvre ce lien pour envoyer tes photos sur la télé du Hadj. Il est personnel : ${location.href}`;try{if(navigator.share)await navigator.share({text:t});else location.href='https://wa.me/?text='+encodeURIComponent(t)}catch{}};
  const reduire=async x=>{const i=await createImageBitmap(x),z=Math.min(1,1920/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=Math.round(i.width*z);c.height=Math.round(i.height*z);c.getContext('2d').drawImage(i,0,0,c.width,c.height);return new Uint8Array(await(await new Promise(r=>c.toBlob(r,'image/jpeg',.82))).arrayBuffer())};
  async function envoyer(x,dit){const o=await reduire(x),T0=60000,n=Math.ceil(o.length/T0),p=hexa(crypto.getRandomValues(new Uint8Array(8)),8);let fin=null;
-  for(let i=0;i<n;i++){let ok=null;for(let t=0;t<4&&!ok;t++)ok=await new Promise(r=>{const h=setTimeout(()=>r(null),8000);att[p]=m=>{if(m.i===i){clearTimeout(h);r(m)}};poster({k:'photo',p,i,n,d:b64(o.subarray(i*T0,(i+1)*T0))})});
+  for(let i=0;i<n;i++){let ok=null;for(let t=0;t<4&&!ok;t++)ok=await new Promise(r=>{const h=setTimeout(()=>r(null),8000);att[p]=m=>{if(m.i===i){clearTimeout(h);r(m)}};ecrire({k:'photo',p,i,n,d:b64(o.subarray(i*T0,(i+1)*T0))})});
    if(!ok){delete att[p];throw 0}fin=ok;dit(Math.round(100*(i+1)/n))}
   delete att[p];if(!fin.ok)throw 1}
- f.onchange=async()=>{const l=[...f.files];f.value='';if(!l.length)return;occupe=true;b.disabled=true;let ok=0,non=0;
+ f.onchange=async()=>{const l=[...f.files];f.value='';if(!l.length)return;occupe=true;q('pb').disabled=true;let ok=0,non=0;
   for(const[i,x]of l.entries()){try{await envoyer(x,c=>{e.textContent=`Photo ${i+1} sur ${l.length} : ${c} %`});ok++}catch{non++}}
-  occupe=false;b.disabled=false;la=Date.now();e.textContent=(ok?ok+(ok>1?' photos sont sur la télé. ':' photo est sur la télé. '):'')+(non?non+(non>1?' photos ne sont pas passées.':' photo n\'est pas passée.')+' Réessaie.':'')};
+  occupe=false;q('pb').disabled=false;la=Date.now();e.textContent=(ok?ok+(ok>1?' photos sont sur la télé. ':' photo est sur la télé. '):'')+(non?non+(non>1?' photos ne sont pas passées.':' photo n\'est pas passée.')+' Réessaie.':'')};
 }
 })();
