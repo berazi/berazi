@@ -46,7 +46,19 @@ async function dechiffrer(t){try{const a=d64(t);return JSON.parse(D.decode(await
 
 // ---------- Les deux relais ----------
 const vus=[],file=[];
-async function arrive(t){if(vus.includes(t))return;vus.push(t);if(vus.length>60)vus.shift();const m=await dechiffrer(t);if(!m||m.q!=='tv'||Math.abs(Date.now()-m.h)>180000)return;window.recu?.(m)}
+async function arrive(t){if(vus.includes(t))return;vus.push(t);if(vus.length>60)vus.shift();const m=await dechiffrer(t);if(!m||m.q!=='tv'||Math.abs(Date.now()-m.h)>180000)return;if(m.k==='aide'&&!depot)return aide(m);window.recu?.(m)}
+// « Qui emmène Mané ? » : la demande de la télé, et deux réponses. On répète jusqu'à ce que la télé confirme.
+let aideId='',aideRep=0;
+function aide(m){
+ if(m.fini){if(m.id===aideId)fermerAide();return}
+ if(etat!=='repos')return;const net=t=>String(t||'').replace(/[<>&"]/g,''),moi=m.av&&prenom&&m.av===prenom;
+ if(m.id!==aideId&&(m.av||m.non))return;clearInterval(aideRep);aideId=m.id;
+ const bas=m.av?`<p><b>${moi?'C\'est noté, merci ! La télé affiche ton nom.':net(m.av)+' s\'en occupe déjà.'}</b></p><button id="af">Fermer</button>`:m.non?'<p><b>C\'est noté. La famille cherche quelqu\'un d\'autre.</b></p><button id="af">Fermer</button>':`<button id="ao">Je l'emmène</button><button id="an" class="vide">Je ne peux pas</button>`;
+ montrer(`<h1>${net(m.t)}</h1><p>${net(m.m)}</p>${bas}`);
+ if(q('af'))return void(q('af').onclick=fermerAide);
+ const dire=oui=>{const b=[q('ao'),q('an')];b.forEach(x=>x.disabled=true);(oui?b[0]:b[1]).textContent='Envoi…';let n=0;const va=()=>{if(++n>6){clearInterval(aideRep);b.forEach(x=>x.disabled=false);b[0].textContent='Réessayer : je l\'emmène';b[1].textContent='Je ne peux pas';return}poster({k:'jeviens',id:m.id,oui})};va();aideRep=setInterval(va,4000)};
+ q('ao').onclick=()=>dire(true);q('an').onclick=()=>dire(false)}
+function fermerAide(){clearInterval(aideRep);aideId='';q('pose').hidden=true;q('ecran').hidden=false}
 class Relais{
  constructor(u){this.u=u;this.essais=0;this.ouvrir()}
  ouvrir(){clearTimeout(this.t);clearInterval(this.p);this.pret=false;this.tampon=new Uint8Array(0);const w=this.w=new WebSocket(this.u,'mqtt');w.binaryType='arraybuffer';
